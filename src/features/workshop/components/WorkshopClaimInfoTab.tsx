@@ -149,22 +149,8 @@ function CustomerSection({ detail }: { detail: WorkOrderDetail }) {
     <Section title="Customer Information">
       <FieldGrid>
         <FieldRow label="Full Name">{detail.customer.fullName}</FieldRow>
-        <FieldRow label="Email">
-          <MaskedField
-            value={detail.customer.email}
-            mask={maskEmail}
-            fieldName="email"
-            resourceId={detail.workOrderNo}
-          />
-        </FieldRow>
-        <FieldRow label="Phone">
-          <MaskedField
-            value={detail.customer.phone}
-            mask={maskPhone}
-            fieldName="phone"
-            resourceId={detail.workOrderNo}
-          />
-        </FieldRow>
+        <FieldRow label="Email">{maskEmail(detail.customer.email)}</FieldRow>
+        <FieldRow label="Phone">{maskPhone(detail.customer.phone)}</FieldRow>
         <FieldRow label="Carrier/Insurer">{detail.carrier}</FieldRow>
       </FieldGrid>
     </Section>

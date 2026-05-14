@@ -25,27 +25,16 @@ describe('WorkshopJobDetailPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('masks customer email and phone by default', () => {
+  it('masks customer email and phone (no reveal toggle)', () => {
     renderDetail('WO-2024-015');
 
-    // Real email/phone should not be visible until reveal
+    // Real email/phone should never be visible
     expect(screen.queryByText('john.smith@example.com')).not.toBeInTheDocument();
     expect(screen.queryByText('(555) 123-4567')).not.toBeInTheDocument();
 
     // Masked forms are shown
     expect(screen.getByText('j***@example.com')).toBeInTheDocument();
     expect(screen.getByText(/\(555\) \*\*\*-4567/)).toBeInTheDocument();
-  });
-
-  it('reveals customer phone after clicking the reveal toggle', async () => {
-    const user = userEvent.setup();
-    renderDetail('WO-2024-015');
-
-    await user.click(
-      screen.getByRole('button', { name: /show phone for WO-2024-015/i }),
-    );
-
-    expect(screen.getByText('(555) 123-4567')).toBeInTheDocument();
   });
 
   it('shows Start Work button for PENDING jobs and confirms before transitioning', async () => {

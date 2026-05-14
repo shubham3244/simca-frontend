@@ -274,22 +274,8 @@ function CustomerTab({ claim }: { claim: InsurerClaimDetail }) {
     <Section title="Customer Information">
       <FieldGrid>
         <Field label="Full Name">{claim.customer.fullName}</Field>
-        <Field label="Email">
-          <MaskedField
-            value={claim.customer.email}
-            mask={maskEmail}
-            fieldName="email"
-            resourceId={claim.claimId}
-          />
-        </Field>
-        <Field label="Phone">
-          <MaskedField
-            value={claim.customer.phone}
-            mask={maskPhone}
-            fieldName="phone"
-            resourceId={claim.claimId}
-          />
-        </Field>
+        <Field label="Email">{maskEmail(claim.customer.email)}</Field>
+        <Field label="Phone">{maskPhone(claim.customer.phone)}</Field>
         <Field label="Driver's License">
           <MaskedField
             value={claim.customer.driverLicense}

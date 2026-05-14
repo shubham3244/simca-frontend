@@ -24,10 +24,7 @@ export function ClaimInfoTab({
   return (
     <div className="flex flex-col gap-6">
       <ClaimInformationSection claim={claim} />
-      <CustomerInformationSection
-        customer={claim.customer}
-        controlNo={claim.controlNo}
-      />
+      <CustomerInformationSection customer={claim.customer} />
       <VehicleInformationSection
         vehicle={claim.vehicle}
         controlNo={claim.controlNo}
@@ -132,10 +129,8 @@ function ClaimInformationSection({ claim }: { claim: ClaimDetail }) {
 
 function CustomerInformationSection({
   customer,
-  controlNo,
 }: {
   customer: ClaimDetail['customer'];
-  controlNo: string;
 }) {
   return (
     <Section title="Customer Information">
@@ -146,22 +141,8 @@ function CustomerInformationSection({
         <FieldRow label="City">{customer.city}</FieldRow>
         <FieldRow label="Province/State">{customer.provinceState}</FieldRow>
         <FieldRow label="Postal Code">{customer.postalCode}</FieldRow>
-        <FieldRow label="Email">
-          <MaskedField
-            value={customer.email}
-            mask={maskEmail}
-            fieldName="email"
-            resourceId={controlNo}
-          />
-        </FieldRow>
-        <FieldRow label="Phone">
-          <MaskedField
-            value={customer.phone}
-            mask={maskPhone}
-            fieldName="phone"
-            resourceId={controlNo}
-          />
-        </FieldRow>
+        <FieldRow label="Email">{maskEmail(customer.email)}</FieldRow>
+        <FieldRow label="Phone">{maskPhone(customer.phone)}</FieldRow>
       </FieldGrid>
     </Section>
   );

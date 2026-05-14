@@ -145,22 +145,8 @@ export function CustomerClaimDetailPage() {
         <h2 className="text-lg font-semibold text-foreground">Your Contact Info</h2>
         <dl className="mt-4 grid grid-cols-1 gap-y-5 gap-x-8 md:grid-cols-2">
           <Field label="Name">{claim.customerName}</Field>
-          <Field label="Email">
-            <MaskedField
-              value={claim.customerEmail}
-              mask={maskEmail}
-              fieldName="email"
-              resourceId={claim.referenceNo}
-            />
-          </Field>
-          <Field label="Phone">
-            <MaskedField
-              value={claim.customerPhone}
-              mask={maskPhone}
-              fieldName="phone"
-              resourceId={claim.referenceNo}
-            />
-          </Field>
+          <Field label="Email">{maskEmail(claim.customerEmail)}</Field>
+          <Field label="Phone">{maskPhone(claim.customerPhone)}</Field>
         </dl>
       </section>
 
