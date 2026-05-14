@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '../../../components/ui/Button';
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
@@ -10,7 +10,8 @@ import {
   WorkshopStatusBadge,
   workshopStatusLabel,
 } from '../components/WorkshopStatusBadge';
-import { mockWorkOrderDetails } from '../data/mockWorkOrders';
+import { workOrdersApi } from '../api/work-orders.api';
+import type { ApiErrorResponse } from '../../../types/api.types';
 import type {
   WorkOrderDetail,
   WorkshopJobStatus,
@@ -24,20 +25,59 @@ export function WorkshopJobDetailPage() {
   const params = useParams<{ workOrderNo: string }>();
   const [tab, setTab] = useState<TabValue>('info');
 
-  const initialDetail: WorkOrderDetail | null = useMemo(() => {
-    if (!params.workOrderNo) return null;
-    return mockWorkOrderDetails[params.workOrderNo] ?? null;
+  const [detail,  setDetail]  = useState<WorkOrderDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error,   setError]   = useState<string | null>(null);
+
+  const [selectedPartNumber, setSelectedPartNumber] = useState<string>('');
+  const [submittingAudit,    setSubmittingAudit]    = useState(false);
+  const [transitioning,      setTransitioning]      = useState(false);
+  const [chatOpen,           setChatOpen]           = useState(false);
+
+  useEffect(() => {
+    if (!params.workOrderNo) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    workOrdersApi
+      .findOne(params.workOrderNo) // BE accepts UUID or workOrderNo
+      .then((d) => {
+        if (cancelled) return;
+        setDetail(d);
+        // Pre-select the highest-confidence recommendation, falling back to first.
+        const recommended =
+          d.recommendedParts?.find((p) => p.tag === 'recommended') ??
+          d.recommendedParts?.[0];
+        setSelectedPartNumber(recommended?.partNumber ?? '');
+      })
+      .catch((err: ApiErrorResponse | undefined) => {
+        if (cancelled) return;
+        if (err?.statusCode === 404) {
+          // Stay on the page and show the not-found state below.
+          setDetail(null);
+          return;
+        }
+        setError(err?.message ?? 'Failed to load work order.');
+      })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [params.workOrderNo]);
 
-  const [detail, setDetail] = useState<WorkOrderDetail | null>(initialDetail);
-  const [selectedPartNumber, setSelectedPartNumber] = useState<string>(
-    () => initialDetail?.recommendedParts.find((p) => p.tag === 'recommended')?.partNumber
-      ?? initialDetail?.recommendedParts[0]?.partNumber
-      ?? '',
-  );
-  const [submittingAudit, setSubmittingAudit] = useState(false);
-  const [transitioning, setTransitioning] = useState(false);
-  const [chatOpen, setChatOpen] = useState(false);
+  if (loading) {
+    return (
+      <div className="rounded-xl bg-card p-8 text-center text-sm text-muted-foreground">
+        Loading work order…
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div role="alert" className="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        {error}
+      </div>
+    );
+  }
 
   if (!detail) {
     return (
@@ -89,11 +129,12 @@ export function WorkshopJobDetailPage() {
   const runTransition = async (next: WorkshopJobStatus) => {
     setTransitioning(true);
     try {
-      // TODO: real backend PATCH /workshop/work-orders/:no/status
-      await new Promise((r) => setTimeout(r, 350));
-      setDetail((d) => (d ? { ...d, status: next } : d));
+      const updated = await workOrdersApi.updateStatus(detail.workOrderNo, next);
+      setDetail(updated);
+    } catch (err) {
+      const e = err as ApiErrorResponse | undefined;
       // eslint-disable-next-line no-console
-      console.info('[workshop] status →', next, 'for', detail.workOrderNo);
+      console.error('[workshop] status transition failed:', e?.message ?? err);
     } finally {
       setTransitioning(false);
     }
@@ -101,7 +142,7 @@ export function WorkshopJobDetailPage() {
 
   const handleSubmitForCsrAudit = async () => {
     if (!selectedPartNumber) return;
-    const part = detail.recommendedParts.find(
+    const part = detail.recommendedParts?.find(
       (p) => p.partNumber === selectedPartNumber,
     );
     const ok = await confirm({
@@ -119,16 +160,10 @@ export function WorkshopJobDetailPage() {
     if (!ok) return;
     setSubmittingAudit(true);
     try {
-      // TODO: real backend POST /workshop/work-orders/:no/csr-audit
+      // TODO: real backend endpoint for CSR audit submission (B.6/B.7).
+      // For now, optimistically clear the flag locally.
       await new Promise((r) => setTimeout(r, 400));
       setDetail((d) => (d ? { ...d, pendingCsrAudit: false } : d));
-      // eslint-disable-next-line no-console
-      console.info(
-        '[workshop] submitted for CSR audit',
-        detail.workOrderNo,
-        '— part',
-        selectedPartNumber,
-      );
     } finally {
       setSubmittingAudit(false);
     }
@@ -142,7 +177,7 @@ export function WorkshopJobDetailPage() {
       confirmLabel: 'Send Request',
       cancelLabel: 'Cancel',
     });
-    // TODO: wire actual workflow once chat API is ready
+    // TODO: wire to chat once chat API exists (Phase B.6).
   };
 
   return (

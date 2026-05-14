@@ -5,6 +5,7 @@ export type CustomerClaimStatus =
   | 'CANCELLED';
 
 export interface CustomerClaimDocument {
+  id: string;
   name: string;
   sizeBytes: number;
 }

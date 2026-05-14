@@ -4,10 +4,13 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from '../../../components/ui/Button';
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { Stepper, type StepDefinition } from '../../../components/ui/Stepper';
+import { useAppSelector } from '../../../hooks/useAppStore';
+import type { ApiErrorResponse } from '../../../types/api.types';
 import { IncidentDetailsStep } from '../components/wizard/IncidentDetailsStep';
 import { UploadDocumentsStep } from '../components/wizard/UploadDocumentsStep';
 import { VehicleDetailsStep } from '../components/wizard/VehicleDetailsStep';
 import { YourInfoStep } from '../components/wizard/YourInfoStep';
+import { myClaimsApi } from '../api/my-claims.api';
 import {
   STEP_FIELDS,
   emptyClaimWizardValues,
@@ -24,10 +27,12 @@ const STEPS: StepDefinition[] = [
 export function SubmitClaimPage() {
   const navigate = useNavigate();
   const confirm = useConfirm();
+  const actorEmail = useAppSelector((s) => s.auth.user?.email ?? '');
   const [step, setStep] = useState(0);
   const [damagePhotos, setDamagePhotos] = useState<File[]>([]);
   const [supportingDocs, setSupportingDocs] = useState<File[]>([]);
   const [photosError, setPhotosError] = useState<string | undefined>();
+  const [submitError, setSubmitError] = useState<string | undefined>();
   const [submitting, setSubmitting] = useState(false);
 
   const {
@@ -80,24 +85,20 @@ export function SubmitClaimPage() {
       return;
     }
     setPhotosError(undefined);
+    setSubmitError(undefined);
     setSubmitting(true);
     try {
-      // TODO: Wire to claims API. For now, mock a small delay then navigate.
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      const referenceNo = `WC-${new Date().getFullYear()}-${Math.floor(
-        Math.random() * 900 + 100,
-      )}`;
-      // eslint-disable-next-line no-console
-      console.info('Claim submitted:', {
-        referenceNo,
-        ...values,
-        damagePhotos: damagePhotos.map((f) => f.name),
-        supportingDocs: supportingDocs.map((f) => f.name),
+      const result = await myClaimsApi.intake(values, actorEmail, {
+        damage:     damagePhotos,
+        supporting: supportingDocs,
       });
       navigate('/customer/submitted', {
         replace: true,
-        state: { referenceNo },
+        state: { referenceNo: result.referenceNo },
       });
+    } catch (err) {
+      const e = err as ApiErrorResponse | undefined;
+      setSubmitError(e?.message ?? 'Submission failed. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -135,6 +136,15 @@ export function SubmitClaimPage() {
               onSupportingDocsChange={setSupportingDocs}
               damagePhotosError={photosError}
             />
+          )}
+
+          {submitError && (
+            <div
+              role="alert"
+              className="mt-6 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            >
+              {submitError}
+            </div>
           )}
 
           <div className="mt-8 flex flex-col-reverse gap-3 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-between">

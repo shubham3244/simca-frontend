@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
@@ -7,8 +7,9 @@ import { STATUS_ORDER, statusLabel } from '../../../components/ui/StatusBadge';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 import { ClaimsTable } from '../components/ClaimsTable';
 import { CommunicationModal } from '../components/CommunicationModal';
-import { mockClaims } from '../data/mockClaims';
-import type { ClaimStatus } from '../types/claim.types';
+import { claimsApi } from '../api/claims.api';
+import type { ClaimStatus, ClaimSummary } from '../types/claim.types';
+import type { ApiErrorResponse } from '../../../types/api.types';
 
 type FilterValue = 'ALL' | ClaimStatus;
 
@@ -23,15 +24,43 @@ export function ClaimsListPage() {
   const [chatControlNo, setChatControlNo] = useState<string | null>(null);
   const debouncedSearch = useDebouncedValue(search, 300);
 
+  const [claims,  setClaims]  = useState<ClaimSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error,   setError]   = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
+    claimsApi
+      .list({ limit: 100 })
+      .then((result) => {
+        if (cancelled) return;
+        setClaims(result.items);
+      })
+      .catch((err: ApiErrorResponse | undefined) => {
+        if (cancelled) return;
+        setError(err?.message ?? 'Failed to load claims.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const chatClaim = chatControlNo
-    ? mockClaims.find((c) => c.controlNo === chatControlNo) ?? null
+    ? claims.find((c) => c.controlNo === chatControlNo) ?? null
     : null;
 
   const filtered = useMemo(() => {
     const term = debouncedSearch.trim().toLowerCase();
     const digitTerm = digitsOnly(term);
 
-    return mockClaims.filter((claim) => {
+    return claims.filter((claim) => {
       if (filter !== 'ALL' && claim.status !== filter) return false;
       if (!term) return true;
 
@@ -57,7 +86,7 @@ export function ClaimsListPage() {
 
       return false;
     });
-  }, [debouncedSearch, filter]);
+  }, [debouncedSearch, filter, claims]);
 
   return (
     <div className="rounded-lg bg-card p-6 shadow-sm">
@@ -126,7 +155,22 @@ export function ClaimsListPage() {
       </div>
 
       <div className="mt-6">
-        <ClaimsTable claims={filtered} onOpenChat={setChatControlNo} />
+        {loading && (
+          <div className="py-12 text-center text-sm text-muted-foreground">
+            Loading claims…
+          </div>
+        )}
+        {!loading && error && (
+          <div
+            role="alert"
+            className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
+            {error}
+          </div>
+        )}
+        {!loading && !error && (
+          <ClaimsTable claims={filtered} onOpenChat={setChatControlNo} />
+        )}
       </div>
 
       <CommunicationModal

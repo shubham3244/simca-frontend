@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../utils/cn';
 import { formatDate } from '../../../utils/format';
 import { CustomerStatusBadge } from '../components/CustomerStatusBadge';
-import { mockCustomerClaims } from '../data/mockCustomerClaims';
+import { myClaimsApi } from '../api/my-claims.api';
+import type { ApiErrorResponse } from '../../../types/api.types';
 import type {
   CustomerClaimStatus,
   CustomerClaimSummary,
@@ -27,27 +28,38 @@ function matchesFilter(
 export function MyClaimsPage() {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<FilterValue>('ALL');
+  const [claims,  setClaims]  = useState<CustomerClaimSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error,   setError]   = useState<string | null>(null);
 
-  // Sort newest-first, then apply filter
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    myClaimsApi
+      .list()
+      .then((rows) => { if (!cancelled) setClaims(rows); })
+      .catch((err: ApiErrorResponse | undefined) => {
+        if (!cancelled) setError(err?.message ?? 'Failed to load claims.');
+      })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
+
   const filtered = useMemo(() => {
-    const sorted = [...mockCustomerClaims].sort((a, b) =>
+    const sorted = [...claims].sort((a, b) =>
       b.submittedAt.localeCompare(a.submittedAt),
     );
     return sorted.filter((c) => matchesFilter(c, filter));
-  }, [filter]);
+  }, [filter, claims]);
 
-  const counts = useMemo(() => {
-    const all = mockCustomerClaims.length;
-    const active = mockCustomerClaims.filter((c) =>
-      ACTIVE_STATUSES.includes(c.status),
-    ).length;
-    const closed = mockCustomerClaims.filter((c) =>
-      CLOSED_STATUSES.includes(c.status),
-    ).length;
-    return { all, active, closed };
-  }, []);
+  const counts = useMemo(() => ({
+    all:    claims.length,
+    active: claims.filter((c) => ACTIVE_STATUSES.includes(c.status)).length,
+    closed: claims.filter((c) => CLOSED_STATUSES.includes(c.status)).length,
+  }), [claims]);
 
-  const hasAnyClaims = mockCustomerClaims.length > 0;
+  const hasAnyClaims = claims.length > 0;
 
   return (
     <div className="mx-auto w-full max-w-5xl">
@@ -100,7 +112,18 @@ export function MyClaimsPage() {
         )}
 
         <div className="mt-4">
-          {!hasAnyClaims ? (
+          {loading ? (
+            <div className="py-12 text-center text-sm text-muted-foreground">
+              Loading claims…
+            </div>
+          ) : error ? (
+            <div
+              role="alert"
+              className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            >
+              {error}
+            </div>
+          ) : !hasAnyClaims ? (
             <EmptyState
               title="No claims yet"
               description="Submit your first windshield damage claim to get started."

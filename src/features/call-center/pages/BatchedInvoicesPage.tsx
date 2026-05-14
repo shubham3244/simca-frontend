@@ -1,15 +1,34 @@
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../utils/cn';
 import { formatCurrency } from '../../../utils/format';
-import { mockBatches } from '../data/mockBatches';
+import { batchesApi } from '../api/batches.api';
+import type { ApiErrorResponse } from '../../../types/api.types';
+import type { BatchedInvoice } from '../types/batch.types';
 
 export function BatchedInvoicesPage() {
   const navigate = useNavigate();
+  const [batches, setBatches] = useState<BatchedInvoice[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error,   setError]   = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    batchesApi
+      .list()
+      .then((rows) => { if (!cancelled) setBatches(rows); })
+      .catch((err: ApiErrorResponse | undefined) => {
+        if (!cancelled) setError(err?.message ?? 'Failed to load batches.');
+      })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Back link */}
       <div>
         <Link
           to="/call-center/claims"
@@ -68,7 +87,19 @@ export function BatchedInvoicesPage() {
               </tr>
             </thead>
             <tbody>
-              {mockBatches.length === 0 ? (
+              {loading ? (
+                <tr>
+                  <td colSpan={4} className="py-12 text-center text-sm text-muted-foreground">
+                    Loading batches…
+                  </td>
+                </tr>
+              ) : error ? (
+                <tr>
+                  <td colSpan={4} className="py-12 text-center text-sm text-destructive">
+                    {error}
+                  </td>
+                </tr>
+              ) : batches.length === 0 ? (
                 <tr>
                   <td
                     colSpan={4}
@@ -78,7 +109,7 @@ export function BatchedInvoicesPage() {
                   </td>
                 </tr>
               ) : (
-                mockBatches.map((batch) => (
+                batches.map((batch) => (
                   <tr
                     key={batch.batchNo}
                     className="border-b border-border/60 last:border-b-0"
@@ -95,7 +126,7 @@ export function BatchedInvoicesPage() {
                       {formatCurrency(batch.totalAmount)}
                     </td>
                     <td className="py-4 pr-4 text-foreground">
-                      {batch.dateCreated}
+                      {new Date(batch.dateCreated).toLocaleDateString()}
                     </td>
                     <td className="py-4 pr-4">
                       <ExportedBadge exported={batch.exported} />

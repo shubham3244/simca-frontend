@@ -4,7 +4,6 @@ import { Input } from '../../../components/ui/Input';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 import { cn } from '../../../utils/cn';
 import { formatDate } from '../../../utils/format';
-import { mockWorkOrders } from '../data/mockWorkOrders';
 import { WorkshopStatusBadge } from './WorkshopStatusBadge';
 import type {
   WorkOrderSummary,
@@ -31,10 +30,18 @@ function matchesSearch(wo: WorkOrderSummary, term: string): boolean {
 }
 
 interface WorkOrdersTableProps {
+  workOrders: WorkOrderSummary[];
+  loading?: boolean;
+  error?:   string | null;
   onOpenChat?: (workOrderNo: string) => void;
 }
 
-export function WorkOrdersTable({ onOpenChat }: WorkOrdersTableProps) {
+export function WorkOrdersTable({
+  workOrders,
+  loading,
+  error,
+  onOpenChat,
+}: WorkOrdersTableProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialStatus = isFilterValue(searchParams.get('status'))
     ? (searchParams.get('status') as FilterValue)
@@ -45,7 +52,6 @@ export function WorkOrdersTable({ onOpenChat }: WorkOrdersTableProps) {
   const [filter, setFilter] = useState<FilterValue>(initialStatus);
   const debouncedSearch = useDebouncedValue(search, 300);
 
-  // Keep URL in sync with filter selection (so dashboard deep-links work)
   useEffect(() => {
     if (filter === 'ALL') {
       searchParams.delete('status');
@@ -56,23 +62,21 @@ export function WorkOrdersTable({ onOpenChat }: WorkOrdersTableProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filter]);
 
-  const counts = useMemo(() => {
-    return {
-      ALL: mockWorkOrders.length,
-      PENDING: mockWorkOrders.filter((w) => w.status === 'PENDING').length,
-      IN_PROGRESS: mockWorkOrders.filter((w) => w.status === 'IN_PROGRESS').length,
-      COMPLETED: mockWorkOrders.filter((w) => w.status === 'COMPLETED').length,
-    };
-  }, []);
+  const counts = useMemo(() => ({
+    ALL:         workOrders.length,
+    PENDING:     workOrders.filter((w) => w.status === 'PENDING').length,
+    IN_PROGRESS: workOrders.filter((w) => w.status === 'IN_PROGRESS').length,
+    COMPLETED:   workOrders.filter((w) => w.status === 'COMPLETED').length,
+  }), [workOrders]);
 
   const filtered = useMemo(() => {
     const term = debouncedSearch.trim().toLowerCase();
-    return mockWorkOrders.filter((wo) => {
+    return workOrders.filter((wo) => {
       if (filter !== 'ALL' && wo.status !== filter) return false;
-      if (date && wo.date !== date) return false;
+      if (date && !wo.date.startsWith(date)) return false;
       return matchesSearch(wo, term);
     });
-  }, [debouncedSearch, date, filter]);
+  }, [debouncedSearch, date, filter, workOrders]);
 
   return (
     <section className="rounded-xl bg-card p-6">
@@ -111,30 +115,10 @@ export function WorkOrdersTable({ onOpenChat }: WorkOrdersTableProps) {
           aria-label="Filter by status"
           className="flex flex-wrap gap-2"
         >
-          <FilterPill
-            active={filter === 'ALL'}
-            onClick={() => setFilter('ALL')}
-            label="All"
-            count={counts.ALL}
-          />
-          <FilterPill
-            active={filter === 'PENDING'}
-            onClick={() => setFilter('PENDING')}
-            label="Pending"
-            count={counts.PENDING}
-          />
-          <FilterPill
-            active={filter === 'IN_PROGRESS'}
-            onClick={() => setFilter('IN_PROGRESS')}
-            label="In Progress"
-            count={counts.IN_PROGRESS}
-          />
-          <FilterPill
-            active={filter === 'COMPLETED'}
-            onClick={() => setFilter('COMPLETED')}
-            label="Completed"
-            count={counts.COMPLETED}
-          />
+          <FilterPill active={filter === 'ALL'}         onClick={() => setFilter('ALL')}         label="All"         count={counts.ALL} />
+          <FilterPill active={filter === 'PENDING'}     onClick={() => setFilter('PENDING')}     label="Pending"     count={counts.PENDING} />
+          <FilterPill active={filter === 'IN_PROGRESS'} onClick={() => setFilter('IN_PROGRESS')} label="In Progress" count={counts.IN_PROGRESS} />
+          <FilterPill active={filter === 'COMPLETED'}   onClick={() => setFilter('COMPLETED')}   label="Completed"   count={counts.COMPLETED} />
         </div>
       </div>
 
@@ -152,7 +136,11 @@ export function WorkOrdersTable({ onOpenChat }: WorkOrdersTableProps) {
             </tr>
           </thead>
           <tbody>
-            {filtered.length === 0 ? (
+            {loading ? (
+              <tr><td colSpan={7} className="py-12 text-center text-sm text-muted-foreground">Loading work orders…</td></tr>
+            ) : error ? (
+              <tr><td colSpan={7} className="py-12 text-center text-sm text-destructive">{error}</td></tr>
+            ) : filtered.length === 0 ? (
               <tr>
                 <td colSpan={7} className="py-12 text-center text-sm text-muted-foreground">
                   No work orders match your filters.

@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/Tabs';
 import { ClaimInfoTab } from '../components/ClaimInfoTab';
 import { PartsAndInvoiceTab } from '../components/PartsAndInvoiceTab';
-import { mockClaimDetail } from '../data/mockClaimDetail';
+import { claimsApi } from '../api/claims.api';
+import type { ApiErrorResponse } from '../../../types/api.types';
+import type { ClaimDetail } from '../types/claim-detail.types';
 
 type TabValue = 'info' | 'parts';
 
@@ -13,15 +15,53 @@ export function ClaimDetailsPage() {
   const params = useParams<{ controlNo: string }>();
   const [tab, setTab] = useState<TabValue>('info');
 
-  const claim = {
-    ...mockClaimDetail,
-    controlNo: params.controlNo ?? mockClaimDetail.controlNo,
-  };
+  const [claim,   setClaim]   = useState<ClaimDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error,   setError]   = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!params.controlNo) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    claimsApi
+      .findOne(params.controlNo) // BE accepts UUID or controlNo
+      .then((c) => { if (!cancelled) setClaim(c); })
+      .catch((err: ApiErrorResponse | undefined) => {
+        if (cancelled) return;
+        if (err?.statusCode === 404) {
+          // Bounce to list — claim doesn't exist (or wrong shop).
+          navigate('/call-center/claims', { replace: true });
+          return;
+        }
+        setError(err?.message ?? 'Failed to load claim.');
+      })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [params.controlNo, navigate]);
 
   const handleApprove = () => {
-    // TODO: wire to backend approval endpoint
+    // TODO: wire to PATCH /claims/:id { pendingCsrAudit: false } in a follow-up step.
     navigate('/call-center/claims');
   };
+
+  if (loading) {
+    return (
+      <div className="rounded-xl bg-card p-8 text-center text-sm text-muted-foreground">
+        Loading claim…
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div role="alert" className="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        {error}
+      </div>
+    );
+  }
+
+  if (!claim) return null;
 
   return (
     <div className="flex flex-col gap-6">

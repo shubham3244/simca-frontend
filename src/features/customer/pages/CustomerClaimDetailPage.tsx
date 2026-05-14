@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Field } from '../../../components/ui/Field';
 import { MaskedField } from '../../../components/ui/MaskedField';
@@ -6,7 +6,10 @@ import { maskEmail, maskPhone, maskVin } from '../../../lib/pii/mask';
 import { formatDate } from '../../../utils/format';
 import { ClaimTimeline } from '../components/ClaimTimeline';
 import { CustomerStatusBadge } from '../components/CustomerStatusBadge';
-import { mockCustomerClaimDetails } from '../data/mockCustomerClaims';
+import { myClaimsApi } from '../api/my-claims.api';
+import { env } from '../../../config/env';
+import type { ApiErrorResponse } from '../../../types/api.types';
+import type { CustomerClaimDetail } from '../types/customer-claim.types';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -17,14 +20,50 @@ function formatBytes(bytes: number): string {
 export function CustomerClaimDetailPage() {
   const navigate = useNavigate();
   const { referenceNo } = useParams<{ referenceNo: string }>();
-  const claim = referenceNo ? mockCustomerClaimDetails[referenceNo] : undefined;
+  const [claim,   setClaim]   = useState<CustomerClaimDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error,   setError]   = useState<string | null>(null);
 
-  // If reference is unknown, send back to the list
   useEffect(() => {
-    if (!claim) {
-      navigate('/customer/claims', { replace: true });
-    }
-  }, [claim, navigate]);
+    if (!referenceNo) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    myClaimsApi
+      .findOne(referenceNo) // BE accepts UUID or controlNo
+      .then((c) => { if (!cancelled) setClaim(c); })
+      .catch((err: ApiErrorResponse | undefined) => {
+        if (cancelled) return;
+        // 404 → bounce to list (not their claim, or doesn't exist).
+        if (err?.statusCode === 404) {
+          navigate('/customer/claims', { replace: true });
+          return;
+        }
+        setError(err?.message ?? 'Failed to load claim.');
+      })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [referenceNo, navigate]);
+
+  if (loading) {
+    return (
+      <div className="mx-auto w-full max-w-4xl">
+        <div className="rounded-xl bg-card p-6 text-center text-sm text-muted-foreground">
+          Loading claim…
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="mx-auto w-full max-w-4xl">
+        <div role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {error}
+        </div>
+      </div>
+    );
+  }
 
   if (!claim) return null;
 
@@ -134,32 +173,42 @@ export function CustomerClaimDetailPage() {
           </p>
         ) : (
           <ul className="mt-4 flex flex-col gap-2">
-            {claim.documents.map((doc) => (
-              <li
-                key={doc.name}
-                className="flex items-center justify-between rounded-md border border-border bg-background px-4 py-3 text-sm"
-              >
-                <div className="flex items-center gap-2">
-                  <svg
-                    className="size-4 text-muted-foreground"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
+            {claim.documents.map((doc) => {
+              // Same-site (localhost ↔ localhost), HttpOnly SameSite=Lax cookie
+              // is sent on top-level GETs — including <a target="_blank">.
+              const href = `${env.API_BASE_URL}/my/claims/${claim.referenceNo}/documents/${doc.id}`;
+              return (
+                <li
+                  key={doc.id}
+                  className="flex items-center justify-between rounded-md border border-border bg-background px-4 py-3 text-sm"
+                >
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex flex-1 items-center gap-2 text-foreground hover:underline"
                   >
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                    <polyline points="14 2 14 8 20 8" />
-                  </svg>
-                  <span className="text-foreground">{doc.name}</span>
-                </div>
-                <span className="text-xs text-muted-foreground">
-                  {formatBytes(doc.sizeBytes)}
-                </span>
-              </li>
-            ))}
+                    <svg
+                      className="size-4 text-muted-foreground"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                      <polyline points="14 2 14 8 20 8" />
+                    </svg>
+                    <span>{doc.name}</span>
+                  </a>
+                  <span className="text-xs text-muted-foreground">
+                    {formatBytes(doc.sizeBytes)}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

@@ -7,6 +7,8 @@ import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { Stepper, type StepDefinition } from '../../../components/ui/Stepper';
 import { Textarea } from '../../../components/ui/Textarea';
+import { workOrdersApi } from '../api/work-orders.api';
+import type { ApiErrorResponse } from '../../../types/api.types';
 import {
   WORKSHOP_STEP_FIELDS,
   emptyWorkshopWizardValues,
@@ -31,15 +33,18 @@ const CAUSES = [
 
 interface WorkshopNewClaimWizardProps {
   onCancel?: () => void;
+  /** Called after a successful intake submission. Caller usually refetches the work-orders list. */
+  onSubmitted?: (result: { workOrderNo: string }) => void;
 }
 
-export function WorkshopNewClaimWizard({ onCancel }: WorkshopNewClaimWizardProps) {
+export function WorkshopNewClaimWizard({ onCancel, onSubmitted }: WorkshopNewClaimWizardProps) {
   const navigate = useNavigate();
   const confirm = useConfirm();
   const [step, setStep] = useState(0);
   const [damagePhotos, setDamagePhotos] = useState<File[]>([]);
   const [supportingDocs, setSupportingDocs] = useState<File[]>([]);
   const [photosError, setPhotosError] = useState<string | undefined>();
+  const [submitError, setSubmitError] = useState<string | undefined>();
   const [submitting, setSubmitting] = useState(false);
 
   const {
@@ -90,27 +95,27 @@ export function WorkshopNewClaimWizard({ onCancel }: WorkshopNewClaimWizardProps
       return;
     }
     setPhotosError(undefined);
+    setSubmitError(undefined);
     setSubmitting(true);
     try {
-      // TODO: real backend POST /workshop/work-orders
-      await new Promise((r) => setTimeout(r, 500));
-      const workOrderNo = `WO-${new Date().getFullYear()}-${Math.floor(
-        Math.random() * 900 + 100,
-      )}`;
-      // eslint-disable-next-line no-console
-      console.info('[workshop] submitted on behalf of customer:', {
-        workOrderNo,
-        ...values,
-        damagePhotos: damagePhotos.map((f) => f.name),
-        supportingDocs: supportingDocs.map((f) => f.name),
+      const result = await workOrdersApi.intake(values, {
+        damage:     damagePhotos,
+        supporting: supportingDocs,
       });
       await confirm({
         title: 'Submission received',
-        message: `Work order ${workOrderNo} has been queued for CSR audit.`,
+        message: `Work order ${result.workOrderNo} has been queued for CSR audit.`,
         confirmLabel: 'View Work Orders',
         cancelLabel: 'Close',
       });
-      navigate('/workshop/work-orders');
+      if (onSubmitted) {
+        onSubmitted({ workOrderNo: result.workOrderNo });
+      } else {
+        navigate('/workshop/work-orders');
+      }
+    } catch (err) {
+      const e = err as ApiErrorResponse | undefined;
+      setSubmitError(e?.message ?? 'Submission failed. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -139,6 +144,15 @@ export function WorkshopNewClaimWizard({ onCancel }: WorkshopNewClaimWizardProps
             }}
             onSupportingDocsChange={setSupportingDocs}
           />
+        )}
+
+        {submitError && (
+          <div
+            role="alert"
+            className="mt-6 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
+            {submitError}
+          </div>
         )}
 
         <div className="mt-8 flex flex-col-reverse gap-3 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-between">

@@ -3,10 +3,11 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '../../../test-utils';
 import { WorkOrdersTable } from './WorkOrdersTable';
+import { mockWorkOrders } from '../data/mockWorkOrders';
 
 describe('WorkOrdersTable', () => {
   it('renders all mock work orders by default', () => {
-    renderWithProviders(<WorkOrdersTable />);
+    renderWithProviders(<WorkOrdersTable workOrders={mockWorkOrders} />);
 
     expect(screen.getByText('WO-2024-015')).toBeInTheDocument();
     expect(screen.getByText('WO-2024-016')).toBeInTheDocument();
@@ -16,7 +17,7 @@ describe('WorkOrdersTable', () => {
   });
 
   it('initializes filter from ?status= query param', () => {
-    renderWithProviders(<WorkOrdersTable />, {
+    renderWithProviders(<WorkOrdersTable workOrders={mockWorkOrders} />, {
       initialEntries: ['/workshop/work-orders?status=PENDING'],
     });
 
@@ -35,7 +36,7 @@ describe('WorkOrdersTable', () => {
 
   it('filters by status when a pill is clicked', async () => {
     const user = userEvent.setup();
-    renderWithProviders(<WorkOrdersTable />);
+    renderWithProviders(<WorkOrdersTable workOrders={mockWorkOrders} />);
 
     await user.click(screen.getByRole('tab', { name: /^completed/i }));
 
@@ -47,7 +48,7 @@ describe('WorkOrdersTable', () => {
     const user = userEvent.setup();
     const opens: string[] = [];
     renderWithProviders(
-      <WorkOrdersTable onOpenChat={(no) => opens.push(no)} />,
+      <WorkOrdersTable workOrders={mockWorkOrders} onOpenChat={(no) => opens.push(no)} />,
     );
 
     // Find the chat button for the first work order

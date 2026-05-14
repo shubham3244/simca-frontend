@@ -21,8 +21,8 @@ async function request<T>(
   if (!response.ok) {
     const error: ApiErrorResponse = await response.json().catch(() => ({
       statusCode: response.status,
-      code: "UNKNOWN_ERROR",
-      message: response.statusText || "Something went wrong",
+      error:      response.statusText || "Unknown Error",
+      message:    response.statusText || "Something went wrong",
     }));
     throw error;
   }

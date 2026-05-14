@@ -47,8 +47,8 @@ export const mockCustomerClaimDetails: Record<string, CustomerClaimDetail> = {
     customerPhone: '(555) 123-4567',
     vehicleVin: '1HGBH41JXMN109186',
     documents: [
-      { name: 'damage-driver-side.jpg', sizeBytes: 2_400_000 },
-      { name: 'damage-close-up.jpg', sizeBytes: 1_800_000 },
+      { id: 'mock-doc-451-a', name: 'damage-driver-side.jpg', sizeBytes: 2_400_000 },
+      { id: 'mock-doc-451-b', name: 'damage-close-up.jpg',   sizeBytes: 1_800_000 },
     ],
   },
   'WC-2024-450': {
@@ -67,7 +67,7 @@ export const mockCustomerClaimDetails: Record<string, CustomerClaimDetail> = {
     customerEmail: 'john.smith@example.com',
     customerPhone: '(555) 123-4567',
     vehicleVin: '1HGBH41JXMN109186',
-    documents: [{ name: 'rock-chip-photo.jpg', sizeBytes: 1_200_000 }],
+    documents: [{ id: 'mock-doc-450-a', name: 'rock-chip-photo.jpg', sizeBytes: 1_200_000 }],
   },
   'WC-2024-401': {
     referenceNo: 'WC-2024-401',
@@ -86,8 +86,8 @@ export const mockCustomerClaimDetails: Record<string, CustomerClaimDetail> = {
     customerPhone: '(555) 123-4567',
     vehicleVin: '1HGCM82633A123456',
     documents: [
-      { name: 'damage-overview.jpg', sizeBytes: 3_100_000 },
-      { name: 'police-report.pdf', sizeBytes: 540_000 },
+      { id: 'mock-doc-401-a', name: 'damage-overview.jpg', sizeBytes: 3_100_000 },
+      { id: 'mock-doc-401-b', name: 'police-report.pdf',   sizeBytes:   540_000 },
     ],
   },
   'WC-2024-380': {
