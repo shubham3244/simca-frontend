@@ -9,6 +9,11 @@ async function request<T>(
 ): Promise<T> {
   const headers: HeadersInit = {
     'Content-Type': "application/json",
+    // ngrok free tier shows an interstitial HTML warning page on first request
+    // to a new subdomain. Browsers click through but fetch() can't — so the
+    // FE sees the warning HTML instead of JSON and throws "Failed to fetch".
+    // This header tells ngrok to skip the warning. No-op when not using ngrok.
+    'ngrok-skip-browser-warning': 'true',
     ...options.headers,
   };
   const config: RequestInit = {

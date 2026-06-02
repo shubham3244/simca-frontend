@@ -1,12 +1,46 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useForm, type UseFormRegister, type FieldErrors } from 'react-hook-form';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import { Button } from '../../../components/ui/Button';
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/Tabs';
 import { Textarea } from '../../../components/ui/Textarea';
+import { useCountry } from '../../../store/country.slice';
+import { claimsApi } from '../api/claims.api';
+import { customersApi } from '../api/customers.api';
+import { shopsApi, type ShopSummary } from '../api/shops.api';
+import { AbortClaimModal } from '../components/AbortClaimModal';
+import { ClaimLogsModal } from '../components/ClaimLogsModal';
+import { CopyBlocksModal } from '../components/CopyBlocksModal';
+import { ExistingClientSearchModal } from '../components/ExistingClientSearchModal';
+import { useClaimCopyBlocks } from '../hooks/useClaimCopyBlocks';
+import type { ClaimDetail } from '../types/claim-detail.types';
+import type { ClaimSummary } from '../types/claim.types';
+
+// Line items the CSR adds on the Parts & Invoice tab. All categories share the
+// same row shape per Figma — what differs is the "Add ..." button that creates
+// them and (eventually) the form fields surfaced in each modal.
+type LineItemCategory =
+  | 'PART'
+  | 'CUSTOM_PART'
+  | 'DEDUCTIBLE_BUY_BACK'
+  | 'CALIBRATION'
+  | 'LABOUR'        // AU only
+  | 'REBATE';       // AU only
+
+interface PartsLineItem {
+  id:            string;
+  category:      LineItemCategory;
+  partNumber:    string;
+  description:   string;
+  taxable:       boolean;
+  listPrice:     number;
+  shopPrice:     number;
+  carrierPrice:  number;
+}
 
 type TabValue = 'info' | 'parts';
 type ClaimSource = 'CSR' | 'CUSTOMER' | 'WORKSHOP' | 'API';
@@ -15,7 +49,7 @@ type YesNo = 'YES' | 'NO' | '';
 interface NewClaimFormValues {
   source: ClaimSource;
   carrier: string;
-  workshopName: string;
+  shopId: string;
   claimNumber: string;
   policyNumber: string;
   effectiveDate: string;
@@ -68,7 +102,7 @@ function defaultValues(): NewClaimFormValues {
   return {
     source: 'CSR',
     carrier: '',
-    workshopName: '',
+    shopId: '',
     claimNumber: '',
     policyNumber: '',
     effectiveDate: '',
@@ -102,29 +136,184 @@ function defaultValues(): NewClaimFormValues {
   };
 }
 
+function yesNoToBool(v: YesNo): boolean | undefined {
+  if (v === 'YES') return true;
+  if (v === 'NO')  return false;
+  return undefined;
+}
+
+function boolToYesNo(b: boolean | null | undefined): YesNo {
+  if (b === true)  return 'YES';
+  if (b === false) return 'NO';
+  return '';
+}
+
+function nonEmpty(s: string): string | undefined {
+  return s.trim() === '' ? undefined : s;
+}
+
+function dateToInputValue(iso: string | null | undefined): string {
+  if (!iso) return '';
+  // Form <input type="date"> expects 'YYYY-MM-DD'; the BE returns ISO.
+  return iso.slice(0, 10);
+}
+
+function numberToString(n: number | null | undefined): string {
+  if (n === null || n === undefined) return '';
+  if (!Number.isFinite(n)) return '';
+  if (n === 0) return '';
+  return String(n);
+}
+
+/**
+ * ClaimDetail (read shape from BE) → NewClaimFormValues (write shape for the
+ * react-hook-form). Centralises every type coercion (Date→YYYY-MM-DD,
+ * Decimal→string, boolean→YES/NO) so edit-mode load and any future use of
+ * the form-with-existing-data path share the same logic.
+ */
+function claimDetailToFormValues(claim: ClaimDetail): NewClaimFormValues {
+  return {
+    source:             claim.source,
+    carrier:            claim.carrier,
+    shopId:             claim.shopId ?? '',
+    claimNumber:        claim.claimNumber  ?? '',
+    policyNumber:       claim.policyNumber ?? '',
+    effectiveDate:      dateToInputValue(claim.effectiveDate),
+    expiryDate:         dateToInputValue(claim.expiryDate),
+    lossDate:           dateToInputValue(claim.lossDate),
+    deductible:         numberToString(claim.deductible),
+    replacementCost:    boolToYesNo(claim.replacementCost),
+    windshieldOnPolicy: boolToYesNo(claim.windshieldOnPolicy),
+    causeOfClaim:       claim.causeOfClaim ?? '',
+    description:        claim.description  ?? '',
+
+    customerFirstName:     claim.customer.firstName ?? '',
+    customerLastName:      claim.customer.lastName  ?? '',
+    customerAddress:       claim.customer.address       ?? '',
+    customerCity:          claim.customer.city          ?? '',
+    customerProvinceState: claim.customer.provinceState ?? '',
+    customerPostalCode:    claim.customer.postalCode    ?? '',
+    customerEmail:         claim.customer.email ?? '',
+    customerPhone:         claim.customer.phone ?? '',
+
+    vehicleYear:         numberToString(claim.vehicle.year),
+    vehicleMake:         claim.vehicle.make         ?? '',
+    vehicleModel:        claim.vehicle.model        ?? '',
+    vehicleBodyStyle:    claim.vehicle.bodyStyle    ?? '',
+    vehicleVin:          claim.vehicle.vin          ?? '',
+    vehicleLicensePlate: claim.vehicle.licensePlate ?? '',
+    vehicleOdometerKm:   numberToString(claim.vehicle.odometerKm),
+
+    externalNote:  claim.workOrderNotes.externalNote  ?? '',
+    internalNotes: claim.workOrderNotes.internalNotes ?? '',
+  };
+}
+
+const GATED_TOOLTIP = 'Available after the claim is saved.';
+
 export function NewClaimPage() {
   const navigate = useNavigate();
   const confirm = useConfirm();
+  const { controlNo: routeControlNo } = useParams<{ controlNo?: string }>();
   const [tab, setTab] = useState<TabValue>('info');
-  // Mock control number — backend would assign on save
-  const controlNo = useMemo(
-    () => `WC-${new Date().getFullYear()}-${String(Math.floor(Math.random() * 900) + 100)}`,
-    [],
-  );
+  // Populated by onSubmit after both POSTs succeed. While null, the page is in
+  // "unsaved draft" state and the action-row buttons that require a real claim
+  // (Send WO, View Logs, Print Claim) are disabled.
+  const [savedClaim, setSavedClaim] = useState<ClaimDetail | null>(null);
+  const [logsOpen, setLogsOpen]     = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [abortOpen, setAbortOpen]   = useState(false);
+  const [shops, setShops]           = useState<ShopSummary[]>([]);
+  const [shopsLoading, setShopsLoading] = useState(true);
+  const isSaved = savedClaim !== null;
+
+  useEffect(() => {
+    let cancelled = false;
+    shopsApi
+      .list()
+      .then((items) => {
+        if (cancelled) return;
+        setShops(items);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const message = (err as { message?: string })?.message ?? 'Failed to load shops';
+        toast.error(message);
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setShopsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const {
     register,
     handleSubmit,
     formState: { errors, isDirty, isSubmitting },
     watch,
+    setValue,
+    reset,
   } = useForm<NewClaimFormValues>({
     defaultValues: defaultValues(),
+  });
+
+  // Edit-mode load — when the URL has a :controlNo, fetch that claim,
+  // hydrate the form, and flip into edit mode. Runs once on mount.
+  useEffect(() => {
+    if (!routeControlNo) return;
+    let cancelled = false;
+    claimsApi
+      .findOne(routeControlNo)
+      .then((claim) => {
+        if (cancelled) return;
+        reset(claimDetailToFormValues(claim));
+        setSavedClaim(claim);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const message = (err as { message?: string })?.message ?? 'Failed to load claim';
+        toast.error(message);
+        navigate('/call-center/claims');
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeControlNo]);
+
+  // Copy-blocks hook — onApply applies the patch field-by-field via
+  // setValue so subsequent copies overwrite previous ones (form.reset()
+  // with keepDirtyValues:true would block re-copies of an already-copied
+  // block). `shouldDirty: true` keeps the global isDirty flag truthy so
+  // the cancel-confirm dialog still fires.
+  const copyBlocks = useClaimCopyBlocks({
+    targetControlNo: savedClaim?.controlNo,
+    onApply: (patch) => {
+      for (const [key, value] of Object.entries(patch)) {
+        if (value === undefined) continue;
+        setValue(
+          key as keyof NewClaimFormValues,
+          value as NewClaimFormValues[keyof NewClaimFormValues],
+          { shouldDirty: true, shouldTouch: false, shouldValidate: false },
+        );
+      }
+    },
   });
 
   const externalNoteWords = countWords(watch('externalNote'));
   const internalNotesWords = countWords(watch('internalNotes'));
 
   const handleCancel = async () => {
+    // Saved claim — abort flow: persist a status note and soft-delete via
+    // the BE. Modal owns its submit; we just open it here.
+    if (isSaved) {
+      setAbortOpen(true);
+      return;
+    }
+    // Unsaved draft — discard with the usual confirm dialog when dirty.
     if (isDirty) {
       const ok = await confirm({
         title: 'Discard this claim?',
@@ -138,11 +327,92 @@ export function NewClaimPage() {
     navigate('/call-center/claims');
   };
 
+  const handleAbortConfirm = async (note: string) => {
+    if (!savedClaim) return;
+    try {
+      await claimsApi.abort(savedClaim.controlNo, { note });
+      setAbortOpen(false);
+      toast.success(`Claim ${savedClaim.controlNo} aborted`);
+      navigate('/call-center/claims');
+    } catch (err) {
+      const message = (err as { message?: string })?.message ?? 'Failed to abort claim';
+      toast.error(message);
+      throw err; // re-throw so the modal can reset its submitting state
+    }
+  };
+
   const onSubmit = async (values: NewClaimFormValues) => {
-    // TODO: wire to claims API. For now, log + navigate.
-    // eslint-disable-next-line no-console
-    console.info('New claim submitted:', { controlNo, ...values });
-    navigate('/call-center/claims');
+    const customerPayload = {
+      firstName:     values.customerFirstName,
+      lastName:      values.customerLastName,
+      email:         nonEmpty(values.customerEmail),
+      phone:         nonEmpty(values.customerPhone),
+      streetAddress: nonEmpty(values.customerAddress),
+      city:          nonEmpty(values.customerCity),
+      provinceState: nonEmpty(values.customerProvinceState),
+      postalCode:    nonEmpty(values.customerPostalCode),
+    };
+
+    // Fields accepted by BOTH POST /v1/claims and PATCH /v1/claims/:id.
+    // `source`, `shopId`, `customerId` are creation-only — they live on the
+    // create branch below. ValidationPipe({forbidNonWhitelisted}) would
+    // reject those properties on PATCH if we included them here.
+    const claimUpdatableFields = {
+      carrier:             values.carrier,
+      claimNumber:         nonEmpty(values.claimNumber),
+      policyNumber:        nonEmpty(values.policyNumber),
+      effectiveDate:       nonEmpty(values.effectiveDate),
+      expiryDate:          nonEmpty(values.expiryDate),
+      lossDate:            nonEmpty(values.lossDate),
+      deductible:          values.deductible ? Number(values.deductible) : undefined,
+      replacementCost:     yesNoToBool(values.replacementCost),
+      windshieldOnPolicy:  yesNoToBool(values.windshieldOnPolicy),
+      causeOfClaim:        nonEmpty(values.causeOfClaim),
+      description:         nonEmpty(values.description),
+      vehicleYear:         values.vehicleYear ? Number(values.vehicleYear) : undefined,
+      vehicleMake:         nonEmpty(values.vehicleMake),
+      vehicleModel:        nonEmpty(values.vehicleModel),
+      vehicleBodyStyle:    nonEmpty(values.vehicleBodyStyle),
+      vehicleVin:          nonEmpty(values.vehicleVin),
+      vehicleLicensePlate: nonEmpty(values.vehicleLicensePlate),
+      vehicleOdometerKm:   values.vehicleOdometerKm ? Number(values.vehicleOdometerKm) : undefined,
+      externalNote:        nonEmpty(values.externalNote),
+      internalNotes:       nonEmpty(values.internalNotes),
+    };
+
+    try {
+      if (savedClaim && savedClaim.customer.id) {
+        // Edit mode — PATCH both. Pass savedClaim.controlNo as the claim
+        // context so the BE writes a 'customer.updated' audit row linked to
+        // this claim; that's what makes customer-block edits surface in the
+        // View Logs timeline.
+        await customersApi.update(
+          savedClaim.customer.id,
+          customerPayload,
+          savedClaim.controlNo,
+        );
+        const claim = await claimsApi.update(savedClaim.controlNo, claimUpdatableFields);
+        setSavedClaim(claim);
+        toast.success(`Updated — ${claim.controlNo}`);
+      } else {
+        // First save — create both records.
+        const customer = await customersApi.create({
+          shopId: values.shopId,
+          ...customerPayload,
+        });
+        const claim = await claimsApi.create({
+          shopId:     values.shopId,
+          customerId: customer.id,
+          source:     values.source,
+          ...claimUpdatableFields,
+        });
+        setSavedClaim(claim);
+        toast.success(`Saved — ${claim.controlNo}`);
+      }
+    } catch (err) {
+      const message = (err as { message?: string })?.message ?? 'Failed to save claim';
+      toast.error(message);
+    }
   };
 
   const placeholderAction = (label: string) => () => {
@@ -165,13 +435,21 @@ export function NewClaimPage() {
         </Link>
       </div>
 
-      {/* Header */}
+      {/* Header — Control Number only appears once the claim has been saved.
+          Pre-save it's an unassigned future value, so we hide it rather than
+          show a placeholder that reads like a bug. */}
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-sm font-medium text-muted-foreground">New Claim</p>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight text-foreground">
-            {controlNo}
-          </h1>
+          {isSaved ? (
+            <>
+              <p className="text-sm font-medium text-muted-foreground">Claim</p>
+              <h1 className="mt-1 text-3xl font-bold tracking-tight text-foreground">
+                {savedClaim!.controlNo}
+              </h1>
+            </>
+          ) : (
+            <h1 className="text-3xl font-bold tracking-tight text-foreground">New Claim</h1>
+          )}
         </div>
       </header>
 
@@ -180,7 +458,7 @@ export function NewClaimPage() {
         <Button
           variant="outline"
           size="sm"
-          onClick={placeholderAction('Existing Client Search')}
+          onClick={() => setSearchOpen(true)}
           leftIcon={
             <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <circle cx="11" cy="11" r="8" />
@@ -194,6 +472,8 @@ export function NewClaimPage() {
           variant="outline"
           size="sm"
           onClick={placeholderAction('Send Work Order PDF')}
+          disabled={!isSaved}
+          title={!isSaved ? GATED_TOOLTIP : undefined}
           leftIcon={
             <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -206,7 +486,9 @@ export function NewClaimPage() {
         <Button
           variant="outline"
           size="sm"
-          onClick={placeholderAction('View Logs')}
+          onClick={() => setLogsOpen(true)}
+          disabled={!isSaved}
+          title={!isSaved ? GATED_TOOLTIP : undefined}
           leftIcon={
             <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
@@ -220,6 +502,8 @@ export function NewClaimPage() {
           variant="outline"
           size="sm"
           onClick={() => window.print()}
+          disabled={!isSaved}
+          title={!isSaved ? GATED_TOOLTIP : undefined}
           leftIcon={
             <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <polyline points="6 9 6 2 18 2 18 9" />
@@ -234,6 +518,7 @@ export function NewClaimPage() {
           variant="outline"
           size="sm"
           onClick={handleCancel}
+          className="ml-auto"
           leftIcon={
             <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <line x1="18" y1="6" x2="6" y2="18" />
@@ -241,7 +526,7 @@ export function NewClaimPage() {
             </svg>
           }
         >
-          Cancel
+          {isSaved ? 'Abort claim' : 'Cancel'}
         </Button>
       </div>
 
@@ -261,9 +546,12 @@ export function NewClaimPage() {
               noValidate
             >
               <ClaimInformationSection
-                controlNo={controlNo}
+                controlNo={savedClaim?.controlNo}
                 register={register}
                 errors={errors}
+                shops={shops}
+                shopsLoading={shopsLoading}
+                lockCreationFields={isSaved}
               />
               <CustomerInformationSection register={register} errors={errors} />
               <VehicleInformationSection register={register} errors={errors} />
@@ -277,7 +565,7 @@ export function NewClaimPage() {
           </TabsContent>
 
           <TabsContent value="parts">
-            <PartsEmptyState />
+            <PartsAndInvoiceTab />
           </TabsContent>
         </div>
       </Tabs>
@@ -286,6 +574,33 @@ export function NewClaimPage() {
       <FormFooter
         onCancel={handleCancel}
         isSubmitting={isSubmitting}
+        isSaved={isSaved}
+      />
+
+      <ClaimLogsModal
+        isOpen={logsOpen}
+        onClose={() => setLogsOpen(false)}
+        controlNo={savedClaim?.controlNo}
+      />
+
+      <ExistingClientSearchModal
+        isOpen={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onSelect={(source: ClaimSummary) => {
+          setSearchOpen(false);
+          copyBlocks.openWith(source);
+        }}
+      />
+
+      <CopyBlocksModal
+        copyBlocks={copyBlocks}
+        targetControlNo={savedClaim?.controlNo}
+      />
+
+      <AbortClaimModal
+        isOpen={abortOpen}
+        onClose={() => setAbortOpen(false)}
+        onConfirm={handleAbortConfirm}
       />
     </div>
   );
@@ -321,12 +636,31 @@ function ClaimInformationSection({
   controlNo,
   register,
   errors,
-}: RegisterProps & { controlNo: string }) {
+  shops,
+  shopsLoading,
+  lockCreationFields,
+}: RegisterProps & {
+  controlNo:          string | undefined;
+  shops:              ShopSummary[];
+  shopsLoading:       boolean;
+  /** When true (edit mode) Source + Workshop/Shop become read-only — these
+   *  fields are creation-only on the BE (UpdateClaimDto rejects them) so
+   *  the UI must prevent edits to keep state honest. */
+  lockCreationFields: boolean;
+}) {
   return (
     <Section title="Claim Information">
-      <ReadOnlyField label="Control Number" value={controlNo} />
+      {/* Control Number is BE-generated on save — render only when it exists
+          so a draft form doesn't show a placeholder that looks like a bug. */}
+      {controlNo && <ReadOnlyField label="Control Number" value={controlNo} />}
       <ReadOnlyField label="Status" value="Open" />
-      <Select label="Source" required {...register('source')}>
+      <Select
+        label="Source"
+        required
+        disabled={lockCreationFields}
+        title={lockCreationFields ? 'Source is set at claim creation and cannot be changed.' : undefined}
+        {...register('source')}
+      >
         <option value="CSR">CSR</option>
         <option value="CUSTOMER">Customer</option>
         <option value="WORKSHOP">Workshop</option>
@@ -346,12 +680,23 @@ function ClaimInformationSection({
           </option>
         ))}
       </Select>
-      <Input
+      <Select
         label="Workshop/Shop"
-        placeholder="Search shop..."
-        error={errors.workshopName?.message}
-        {...register('workshopName')}
-      />
+        required
+        disabled={shopsLoading || lockCreationFields}
+        title={lockCreationFields ? 'Shop is set at claim creation and cannot be changed.' : undefined}
+        error={errors.shopId?.message}
+        {...register('shopId', { required: 'Workshop/Shop is required' })}
+      >
+        <option value="">
+          {shopsLoading ? 'Loading shops…' : shops.length === 0 ? 'No shops available' : 'Select shop…'}
+        </option>
+        {shops.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name}
+          </option>
+        ))}
+      </Select>
       <Input
         label="Claim Number"
         placeholder="CLM-2024-12345"
@@ -583,38 +928,116 @@ function ReadOnlyField({ label, value }: { label: string; value: string }) {
 }
 
 // ───────────────────────────────────────────────────────────
-// Parts & Invoice tab — empty state with action buttons
+// Parts & Invoice tab
 // ───────────────────────────────────────────────────────────
 
-function PartsEmptyState() {
-  const PartIcon = (
-    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <line x1="12" y1="5" x2="12" y2="19" />
-      <line x1="5" y1="12" x2="19" y2="12" />
-    </svg>
-  );
+const PlusIcon = (
+  <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <line x1="12" y1="5" x2="12" y2="19" />
+    <line x1="5" y1="12" x2="19" y2="12" />
+  </svg>
+);
+
+/**
+ * Buttons always present in all countries.
+ */
+const COMMON_ACTION_BUTTONS: ReadonlyArray<{ label: string; category: LineItemCategory }> = [
+  { label: 'Add from NAGS',          category: 'PART' },
+  { label: 'Add Custom Part',        category: 'CUSTOM_PART' },
+  { label: 'Add Deductible Buy Back', category: 'DEDUCTIBLE_BUY_BACK' },
+  { label: 'Add Calibration',        category: 'CALIBRATION' },
+];
+
+/**
+ * Australia-only extras per Figma. CSRs in Australia have a different
+ * line-item palette — labour and rebates surface on the same Parts list.
+ */
+const AU_EXTRA_BUTTONS: ReadonlyArray<{ label: string; category: LineItemCategory }> = [
+  { label: 'Add Labour', category: 'LABOUR' },
+  { label: 'Add Rebate', category: 'REBATE' },
+];
+
+function PartsAndInvoiceTab() {
+  const { code } = useCountry();
+  // Local state for now. Phase 6 wires this to the BE on Submit Claim — the
+  // backend create-claim flow will accept the parts array as part of the
+  // payload (or post them one-by-one to /claims/:id/parts).
+  const [items, _setItems] = useState<PartsLineItem[]>([]);
+
+  const actionButtons = code === 'AU'
+    ? [...COMMON_ACTION_BUTTONS, ...AU_EXTRA_BUTTONS]
+    : COMMON_ACTION_BUTTONS;
+
+  const handleAdd = (label: string, _category: LineItemCategory) => {
+    // Modal designs not yet in Figma — surface a friendly placeholder until
+    // the team confirms each modal's field set. Will be replaced one button
+    // at a time as the Figma pages land.
+    window.alert(`"${label}" form will open here — waiting on Figma for modal design.`);
+  };
 
   return (
     <div className="flex flex-col gap-6">
+      {/* Country-aware action button bar */}
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" leftIcon={PartIcon}>
-          Add from NAGS
-        </Button>
-        <Button variant="outline" size="sm" leftIcon={PartIcon}>
-          Add Custom Part
-        </Button>
-        <Button variant="outline" size="sm" leftIcon={PartIcon}>
-          Add Deductible Buy Back
-        </Button>
-        <Button variant="outline" size="sm" leftIcon={PartIcon}>
-          Add Calibration
-        </Button>
+        {actionButtons.map(({ label, category }) => (
+          <Button
+            key={category}
+            variant="outline"
+            size="sm"
+            leftIcon={PlusIcon}
+            onClick={() => handleAdd(label, category)}
+          >
+            {label}
+          </Button>
+        ))}
       </div>
 
+      {/* Parts List table */}
       <section className="rounded-lg bg-secondary p-6">
         <h2 className="text-lg font-semibold text-foreground">Parts List</h2>
-        <div className="mt-4 rounded-md border border-dashed border-border bg-background p-8 text-center text-sm text-muted-foreground">
-          No parts added yet. Save the claim first, then add parts here.
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-160 text-sm">
+            <thead>
+              <tr className="border-b border-border text-left text-foreground">
+                <th className="py-3 pr-4 font-semibold">Part Number</th>
+                <th className="py-3 pr-4 font-semibold">Description</th>
+                <th className="py-3 pr-4 font-semibold">Taxable</th>
+                <th className="py-3 pr-4 font-semibold">List Price</th>
+                <th className="py-3 pr-4 font-semibold">Shop Price</th>
+                <th className="py-3 pr-4 font-semibold">Carrier Price</th>
+                <th className="py-3 pr-4 font-semibold">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center text-sm text-muted-foreground">
+                    No parts added yet
+                  </td>
+                </tr>
+              ) : (
+                items.map((item) => (
+                  <tr key={item.id} className="border-b border-border/60 last:border-b-0">
+                    <td className="py-4 pr-4 text-foreground">{item.partNumber || '—'}</td>
+                    <td className="py-4 pr-4 text-foreground">{item.description}</td>
+                    <td className="py-4 pr-4 text-foreground">{item.taxable ? 'Yes' : 'No'}</td>
+                    <td className="py-4 pr-4 text-foreground">${item.listPrice.toFixed(2)}</td>
+                    <td className="py-4 pr-4 text-foreground">${item.shopPrice.toFixed(2)}</td>
+                    <td className="py-4 pr-4 text-foreground">${item.carrierPrice.toFixed(2)}</td>
+                    <td className="py-4 pr-4">
+                      <button
+                        type="button"
+                        className="text-sm font-medium text-destructive hover:underline"
+                        onClick={() => window.alert('Remove — wiring in Phase 6')}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </section>
     </div>
@@ -628,17 +1051,26 @@ function PartsEmptyState() {
 function FormFooter({
   onCancel,
   isSubmitting,
+  isSaved,
 }: {
   onCancel: () => void;
   isSubmitting: boolean;
+  isSaved: boolean;
 }) {
   return (
     <div className="sticky bottom-0 -mx-6 mt-2 flex justify-end gap-3 border-t border-border bg-background px-6 py-4">
-      <Button variant="outline" onClick={onCancel}>
-        Cancel
+      <Button
+        type="submit"
+        form="new-claim-form"
+        isLoading={isSubmitting}
+      >
+        {isSaved ? 'Save changes' : 'Save & Continue'}
       </Button>
-      <Button type="submit" form="new-claim-form" isLoading={isSubmitting}>
-        Save &amp; Continue
+      <Button
+        variant={isSaved ? 'destructive' : 'outline'}
+        onClick={onCancel}
+      >
+        {isSaved ? 'Abort claim' : 'Cancel'}
       </Button>
     </div>
   );

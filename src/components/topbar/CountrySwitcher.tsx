@@ -1,17 +1,8 @@
-import { useState } from 'react';
 import { Dropdown, DropdownItem } from '../ui/Dropdown';
-
-type CountryCode = 'CA' | 'US' | 'AU';
-
-const COUNTRIES: Array<{ code: CountryCode; name: string }> = [
-  { code: 'CA', name: 'Canada' },
-  { code: 'US', name: 'USA' },
-  { code: 'AU', name: 'Australia' },
-];
+import { COUNTRIES, useCountry } from '../../store/country.slice';
 
 export function CountrySwitcher() {
-  const [current, setCurrent] = useState<CountryCode>('CA');
-  const currentCountry = COUNTRIES.find((c) => c.code === current)!;
+  const { country: currentCountry, setCountry } = useCountry();
 
   return (
     <Dropdown
@@ -45,7 +36,7 @@ export function CountrySwitcher() {
           <DropdownItem
             key={c.code}
             onClick={() => {
-              setCurrent(c.code);
+              setCountry(c.code);
               close();
             }}
             leftIcon={

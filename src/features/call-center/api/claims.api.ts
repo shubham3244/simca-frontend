@@ -1,6 +1,7 @@
 import { apiClient } from '../../../api/apiClient';
 import type { ClaimSummary } from '../types/claim.types';
 import type { ClaimDetail } from '../types/claim-detail.types';
+import type { AuditLogRow } from '../types/audit-log.types';
 
 /**
  * Backend response envelope (simca-core's ResponseInterceptor wraps every
@@ -20,18 +21,52 @@ interface Envelope<T> {
 }
 
 export interface ListClaimsParams {
-  page?:   number;
-  limit?:  number;
-  status?: string;
-  q?:      string;
+  page?:      number;
+  limit?:     number;
+  status?:    string;
+  q?:         string;
+  // Existing Client Search filters — bound to the search modal's filter row.
+  controlNo?: string;
+  firstName?: string;
+  lastName?:  string;
+  phone?:     string;
+}
+
+export interface CreateClaimInput {
+  customerId:          string;
+  carrier:             string;
+  source?:             'CSR' | 'CUSTOMER' | 'WORKSHOP' | 'API';
+  claimNumber?:        string;
+  policyNumber?:       string;
+  effectiveDate?:      string;
+  expiryDate?:         string;
+  lossDate?:           string;
+  deductible?:         number;
+  replacementCost?:    boolean;
+  windshieldOnPolicy?: boolean;
+  causeOfClaim?:       string;
+  description?:        string;
+  vehicleYear?:        number;
+  vehicleMake?:        string;
+  vehicleModel?:       string;
+  vehicleBodyStyle?:   string;
+  vehicleVin?:         string;
+  vehicleLicensePlate?: string;
+  vehicleOdometerKm?:  number;
+  externalNote?:       string;
+  internalNotes?:      string;
 }
 
 function buildQuery(params: ListClaimsParams): string {
   const usp = new URLSearchParams();
-  if (params.page   != null) usp.set('page',   String(params.page));
-  if (params.limit  != null) usp.set('limit',  String(params.limit));
-  if (params.status)         usp.set('status', params.status);
-  if (params.q)              usp.set('q',      params.q);
+  if (params.page      != null) usp.set('page',      String(params.page));
+  if (params.limit     != null) usp.set('limit',     String(params.limit));
+  if (params.status)            usp.set('status',    params.status);
+  if (params.q)                 usp.set('q',         params.q);
+  if (params.controlNo)         usp.set('controlNo', params.controlNo);
+  if (params.firstName)         usp.set('firstName', params.firstName);
+  if (params.lastName)          usp.set('lastName',  params.lastName);
+  if (params.phone)             usp.set('phone',     params.phone);
   const s = usp.toString();
   return s ? `?${s}` : '';
 }
@@ -43,6 +78,7 @@ function buildQuery(params: ListClaimsParams): string {
  */
 interface BeClaimDetail {
   id:                    string;
+  shopId:                string;
   controlNo:             string;
   status:                string;
   source:                string;
@@ -114,6 +150,8 @@ function emptyInvoice(): ClaimDetail['invoice'] {
 
 function adaptClaimDetail(be: BeClaimDetail): ClaimDetail {
   return {
+    id:           be.id,
+    shopId:       be.shopId,
     controlNo:    be.controlNo,
     status:       be.status as ClaimDetail['status'],
     source:       (be.source as ClaimDetail['source']) ?? 'CSR',
@@ -130,6 +168,7 @@ function adaptClaimDetail(be: BeClaimDetail): ClaimDetail {
     causeOfClaim: be.causeOfClaim ?? '',
     description:  be.description  ?? '',
     customer: {
+      id:            be.customer.id,
       firstName:     be.customer.firstName,
       lastName:      be.customer.lastName,
       address:       be.customer.streetAddress ?? '',
@@ -193,4 +232,53 @@ export const claimsApi = {
     const env = await apiClient.get<Envelope<BeClaimDetail>>(`/claims/${idOrControlNo}`);
     return adaptClaimDetail(env.data);
   },
+
+  async create(input: CreateClaimInput): Promise<ClaimDetail> {
+    const env = await apiClient.post<Envelope<BeClaimDetail>>('/claims', input);
+    return adaptClaimDetail(env.data);
+  },
+
+  async update(idOrControlNo: string, input: Partial<CreateClaimInput>): Promise<ClaimDetail> {
+    const env = await apiClient.patch<Envelope<BeClaimDetail>>(`/claims/${idOrControlNo}`, input);
+    return adaptClaimDetail(env.data);
+  },
+
+  async getAuditLog(idOrControlNo: string): Promise<AuditLogRow[]> {
+    const env = await apiClient.get<Envelope<{ items: AuditLogRow[] }>>(
+      `/claims/${idOrControlNo}/audit-log`,
+    );
+    return env.data.items;
+  },
+
+  /**
+   * Writes a single audit row on the TARGET claim recording which blocks
+   * were copied from a SOURCE claim via Existing Client Search. The
+   * source can be referenced by UUID or controlNo. Returns 204; nothing
+   * useful to unwrap.
+   */
+  async recordBlockCopyAudit(
+    targetIdOrControlNo: string,
+    body: { sourceClaimIdOrRef: string; blocks: BlockCopyKey[] },
+  ): Promise<void> {
+    await apiClient.post<void>(
+      `/claims/${targetIdOrControlNo}/block-copy-audit`,
+      body,
+    );
+  },
+
+  /**
+   * Aborts (soft-deletes) a claim with a required status note. The note
+   * lands on the audit row's `changes.note` field so it's visible in the
+   * View Logs of any reporting/recovery flow.
+   */
+  async abort(
+    idOrControlNo: string,
+    body: { note: string },
+  ): Promise<void> {
+    await apiClient.post<void>(`/claims/${idOrControlNo}/abort`, body);
+  },
 };
+
+/** Block keys accepted by `recordBlockCopyAudit`. Mirrors the BE enum. */
+export const BLOCK_COPY_KEYS = ['insurer', 'shop', 'customer', 'vehicle', 'notes'] as const;
+export type BlockCopyKey = (typeof BLOCK_COPY_KEYS)[number];

@@ -3,6 +3,7 @@ import type { ClaimStatus } from './claim.types';
 export type ClaimSource = 'CSR' | 'CUSTOMER' | 'WORKSHOP' | 'API';
 
 export interface CustomerInfo {
+  id?: string;
   firstName: string;
   lastName: string;
   address: string;
@@ -71,6 +72,8 @@ export interface ShopInvoice {
 }
 
 export interface ClaimDetail {
+  id?: string;
+  shopId?: string;
   controlNo: string;
   status: ClaimStatus;
   source: ClaimSource;

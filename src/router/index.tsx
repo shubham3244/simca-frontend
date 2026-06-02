@@ -143,7 +143,11 @@ export const router = createBrowserRouter([
               { index: true, element: lazyEl(DashboardPage) },
               { path: 'claims', element: lazyEl(ClaimsListPage) },
               { path: 'claims/new', element: lazyEl(NewClaimPage) },
-              { path: 'claims/:controlNo', element: lazyEl(ClaimDetailsPage) },
+              // Edit existing claim — NewClaimPage handles both create and
+              // edit by reading useParams().controlNo. The old read-only
+              // ClaimDetailsPage stays in the codebase for now but is no
+              // longer routed to.
+              { path: 'claims/:controlNo', element: lazyEl(NewClaimPage) },
               { path: 'batched-invoices', element: lazyEl(BatchedInvoicesPage) },
               {
                 path: 'settings',
