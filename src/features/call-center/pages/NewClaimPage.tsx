@@ -9,6 +9,13 @@ import { Select } from '../../../components/ui/Select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/Tabs';
 import { Textarea } from '../../../components/ui/Textarea';
 import { useCountry } from '../../../store/country.slice';
+import {
+  COUNTRIES,
+  POSTAL_CODE_REGEX,
+  PROVINCES_STATES,
+  postalCodeLabel,
+  type CountryCode,
+} from '../../../lib/locations';
 import { claimsApi } from '../api/claims.api';
 import { customersApi } from '../api/customers.api';
 import { shopsApi, type ShopSummary } from '../api/shops.api';
@@ -69,6 +76,8 @@ interface NewClaimFormValues {
   customerPostalCode: string;
   customerEmail: string;
   customerPhone: string;
+  /** ISO-3166-1 alpha-2 — '' for unset (legacy customers before Phase A). */
+  customerCountry: CountryCode | '';
 
   vehicleYear: string;
   vehicleMake: string;
@@ -122,6 +131,7 @@ function defaultValues(): NewClaimFormValues {
     customerPostalCode: '',
     customerEmail: '',
     customerPhone: '',
+    customerCountry: '',
 
     vehicleYear: '',
     vehicleMake: '',
@@ -195,6 +205,7 @@ function claimDetailToFormValues(claim: ClaimDetail): NewClaimFormValues {
     customerPostalCode:    claim.customer.postalCode    ?? '',
     customerEmail:         claim.customer.email ?? '',
     customerPhone:         claim.customer.phone ?? '',
+    customerCountry:       (claim.customer.country as CountryCode | '') || '',
 
     vehicleYear:         numberToString(claim.vehicle.year),
     vehicleMake:         claim.vehicle.make         ?? '',
@@ -249,6 +260,14 @@ export function NewClaimPage() {
     };
   }, []);
 
+  // Topbar country (CSR's session preference) seeds the customerCountry
+  // default for new claims. Captured once at mount; the form is the source
+  // of truth thereafter — a CSR working in CA mode can still set a US claim
+  // by changing the per-claim Country dropdown.
+  const { code: topbarCountry } = useCountry();
+  const initialFormValues = defaultValues();
+  initialFormValues.customerCountry = topbarCountry;
+
   const {
     register,
     handleSubmit,
@@ -257,8 +276,22 @@ export function NewClaimPage() {
     setValue,
     reset,
   } = useForm<NewClaimFormValues>({
-    defaultValues: defaultValues(),
+    defaultValues: initialFormValues,
   });
+
+  // When customerCountry changes (user picks a different country), if the
+  // current customerProvinceState isn't valid for the new country, clear
+  // it. Prevents "ON" with country US, etc.
+  const watchedCountry  = watch('customerCountry');
+  const watchedProvince = watch('customerProvinceState');
+  useEffect(() => {
+    if (!watchedCountry) return;
+    if (!watchedProvince) return;
+    const validCodes = PROVINCES_STATES[watchedCountry as CountryCode]?.map((p) => p.code) ?? [];
+    if (!validCodes.includes(watchedProvince)) {
+      setValue('customerProvinceState', '', { shouldDirty: false });
+    }
+  }, [watchedCountry, watchedProvince, setValue]);
 
   // Edit-mode load — when the URL has a :controlNo, fetch that claim,
   // hydrate the form, and flip into edit mode. Runs once on mount.
@@ -351,6 +384,10 @@ export function NewClaimPage() {
       city:          nonEmpty(values.customerCity),
       provinceState: nonEmpty(values.customerProvinceState),
       postalCode:    nonEmpty(values.customerPostalCode),
+      // `''` is the legacy/unset sentinel — keep the field out of the
+      // payload entirely rather than sending an empty string the BE would
+      // reject (CreateCustomerDto.country has IsIn(['CA','US','AU'])).
+      country:       values.customerCountry || undefined,
     };
 
     // Fields accepted by BOTH POST /v1/claims and PATCH /v1/claims/:id.
@@ -553,7 +590,11 @@ export function NewClaimPage() {
                 shopsLoading={shopsLoading}
                 lockCreationFields={isSaved}
               />
-              <CustomerInformationSection register={register} errors={errors} />
+              <CustomerInformationSection
+                register={register}
+                errors={errors}
+                customerCountry={watchedCountry as CountryCode | ''}
+              />
               <VehicleInformationSection register={register} errors={errors} />
               <WorkOrderNotesSection
                 register={register}
@@ -761,7 +802,22 @@ function ClaimInformationSection({
   );
 }
 
-function CustomerInformationSection({ register, errors }: RegisterProps) {
+function CustomerInformationSection({
+  register,
+  errors,
+  customerCountry,
+}: RegisterProps & {
+  /** Watched value of customerCountry — drives the dynamic Province/State
+   *  option list, the Postal Code label, and the Postal Code regex. */
+  customerCountry: CountryCode | '';
+}) {
+  // Derived per-country lookups. When customerCountry is '' we fall back to
+  // a permissive postal regex and a generic label so legacy claims with no
+  // country don't trip validation.
+  const provinces = customerCountry ? PROVINCES_STATES[customerCountry] : [];
+  const postalConfig = customerCountry ? POSTAL_CODE_REGEX[customerCountry] : null;
+  const postalLabelText = postalCodeLabel(customerCountry);
+
   return (
     <Section title="Customer Information">
       <Input
@@ -782,16 +838,45 @@ function CustomerInformationSection({ register, errors }: RegisterProps) {
         {...register('customerAddress')}
       />
       <Input label="City" placeholder="City" {...register('customerCity')} />
-      <Input
+
+      <Select
+        label="Country"
+        {...register('customerCountry')}
+      >
+        <option value="">Select country…</option>
+        {COUNTRIES.map((c) => (
+          <option key={c.code} value={c.code}>
+            {c.name}
+          </option>
+        ))}
+      </Select>
+      <Select
         label="Province/State"
-        placeholder="Province or State"
+        disabled={!customerCountry}
+        title={!customerCountry ? 'Choose a country first.' : undefined}
         {...register('customerProvinceState')}
-      />
+      >
+        <option value="">
+          {customerCountry ? 'Select province/state…' : 'Choose a country first'}
+        </option>
+        {provinces.map((p) => (
+          <option key={p.code} value={p.code}>
+            {p.name}
+          </option>
+        ))}
+      </Select>
       <Input
-        label="Postal Code"
-        placeholder="Postal/ZIP code"
-        {...register('customerPostalCode')}
+        label={postalLabelText}
+        placeholder={postalConfig ? postalConfig.example : 'Postal/ZIP code'}
+        error={errors.customerPostalCode?.message}
+        {...register('customerPostalCode', postalConfig ? {
+          pattern: {
+            value: postalConfig.pattern,
+            message: `Enter a valid ${postalLabelText.toLowerCase()} (e.g. ${postalConfig.example})`,
+          },
+        } : {})}
       />
+
       <Input
         label="Email"
         type="email"
@@ -808,7 +893,13 @@ function CustomerInformationSection({ register, errors }: RegisterProps) {
         label="Phone"
         type="tel"
         placeholder="(555) 123-4567"
-        {...register('customerPhone')}
+        error={errors.customerPhone?.message}
+        {...register('customerPhone', {
+          pattern: {
+            value: /^[\d\s()+\-]{7,20}$/,
+            message: 'Enter a valid phone number',
+          },
+        })}
       />
     </Section>
   );
@@ -824,7 +915,13 @@ function VehicleInformationSection({ register, errors }: RegisterProps) {
         error={errors.vehicleYear?.message}
         {...register('vehicleYear', {
           min: { value: 1900, message: 'Year must be 1900 or later' },
-          max: { value: 2100, message: 'Year must be 2100 or earlier' },
+          // Allow current year + 1 to cover early next-model-year vehicles
+          // (e.g. a 2027 model sold in late 2026). Refusing future years
+          // entirely would force CSRs to clean it up at year-end.
+          max: {
+            value: new Date().getFullYear() + 1,
+            message: `Year must be ${new Date().getFullYear() + 1} or earlier`,
+          },
         })}
       />
       <Input label="Make" placeholder="Toyota" {...register('vehicleMake')} />
@@ -839,8 +936,13 @@ function VehicleInformationSection({ register, errors }: RegisterProps) {
         placeholder="1HGBH41JXMN109186"
         error={errors.vehicleVin?.message}
         {...register('vehicleVin', {
-          minLength: { value: 17, message: 'VIN must be 17 characters' },
-          maxLength: { value: 17, message: 'VIN must be 17 characters' },
+          // Real VINs are 17 chars and never use I / O / Q (to avoid
+          // confusion with 1 / 0). Strict regex catches typos that a
+          // length-only check would miss.
+          pattern: {
+            value: /^[A-HJ-NPR-Z0-9]{17}$/i,
+            message: 'VIN must be 17 characters, excluding I, O, Q',
+          },
         })}
       />
       <Input

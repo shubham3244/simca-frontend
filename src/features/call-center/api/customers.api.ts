@@ -1,4 +1,5 @@
 import { apiClient } from '../../../api/apiClient';
+import type { CountryCode } from '../../../lib/locations';
 
 interface Envelope<T> {
   data: T;
@@ -15,6 +16,7 @@ export interface CreateCustomerInput {
   city?:          string;
   provinceState?: string;
   postalCode?:    string;
+  country?:       CountryCode;
 }
 
 export interface CustomerSummary {
@@ -27,6 +29,7 @@ export interface CustomerSummary {
   city:           string | null;
   provinceState:  string | null;
   postalCode:     string | null;
+  country:        string | null;
 }
 
 export type UpdateCustomerInput = Partial<Omit<CreateCustomerInput, 'shopId'>>;

@@ -103,6 +103,7 @@ interface BeClaimDetail {
     city:          string | null;
     provinceState: string | null;
     postalCode:    string | null;
+    country:       string | null;
   };
   vehicleYear:           number | null;
   vehicleMake:           string | null;
@@ -177,6 +178,7 @@ function adaptClaimDetail(be: BeClaimDetail): ClaimDetail {
       postalCode:    be.customer.postalCode    ?? '',
       email:         be.customer.email ?? '',
       phone:         be.customer.phone ?? '',
+      country:       be.customer.country ?? '',
     },
     vehicle: {
       year:       be.vehicleYear  ?? 0,

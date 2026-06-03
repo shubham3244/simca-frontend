@@ -12,6 +12,8 @@ export interface CustomerInfo {
   postalCode: string;
   email: string;
   phone: string;
+  /** ISO-3166-1 alpha-2 (CA / US / AU). Empty string when not set on legacy rows. */
+  country: string;
 }
 
 export interface VehicleInfo {
