@@ -73,6 +73,15 @@ export interface ShopInvoice {
   variance: number;
 }
 
+/** Work Order send-tracking state surfaced on every ClaimDetail load. */
+export interface WorkOrderSendState {
+  sentByEmail: boolean;
+  sentByFax:   boolean;
+  sentAt:      string | null;  // ISO timestamp of last email send
+  sentToEmail: string | null;
+  faxMarkedAt: string | null;  // ISO timestamp of fax-marked moment
+}
+
 export interface ClaimDetail {
   id?: string;
   shopId?: string;
@@ -103,4 +112,8 @@ export interface ClaimDetail {
   labour: LabourLine[];
   totalEstimate: number;
   invoice: ShopInvoice;
+  /** Work Order send-tracking state. Optional for backward compat with any
+   *  consumer that doesn't render the Send WO panel; absent for legacy
+   *  loads before the migration landed. */
+  workOrder?: WorkOrderSendState;
 }

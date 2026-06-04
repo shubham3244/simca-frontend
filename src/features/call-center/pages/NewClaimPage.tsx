@@ -23,6 +23,7 @@ import { AbortClaimModal } from '../components/AbortClaimModal';
 import { ClaimLogsModal } from '../components/ClaimLogsModal';
 import { CopyBlocksModal } from '../components/CopyBlocksModal';
 import { ExistingClientSearchModal } from '../components/ExistingClientSearchModal';
+import { SendWorkOrderModal } from '../components/SendWorkOrderModal';
 import { useClaimCopyBlocks } from '../hooks/useClaimCopyBlocks';
 import type { ClaimDetail } from '../types/claim-detail.types';
 import type { ClaimSummary } from '../types/claim.types';
@@ -234,6 +235,7 @@ export function NewClaimPage() {
   const [logsOpen, setLogsOpen]     = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [abortOpen, setAbortOpen]   = useState(false);
+  const [sendOpen, setSendOpen]     = useState(false);
   const [shops, setShops]           = useState<ShopSummary[]>([]);
   const [shopsLoading, setShopsLoading] = useState(true);
   const isSaved = savedClaim !== null;
@@ -508,7 +510,7 @@ export function NewClaimPage() {
         <Button
           variant="outline"
           size="sm"
-          onClick={placeholderAction('Send Work Order PDF')}
+          onClick={() => setSendOpen(true)}
           disabled={!isSaved}
           title={!isSaved ? GATED_TOOLTIP : undefined}
           leftIcon={
@@ -643,6 +645,21 @@ export function NewClaimPage() {
         onClose={() => setAbortOpen(false)}
         onConfirm={handleAbortConfirm}
       />
+
+      {savedClaim && (
+        <SendWorkOrderModal
+          isOpen={sendOpen}
+          onClose={() => setSendOpen(false)}
+          claim={savedClaim}
+          onSendComplete={() => {
+            // Refresh savedClaim so the status panel + audit log reflect
+            // the new state next time the modal opens or View Logs is opened.
+            void claimsApi.findOne(savedClaim.controlNo).then(setSavedClaim).catch(() => {
+              // Non-fatal — toast on the modal already covered the success path.
+            });
+          }}
+        />
+      )}
     </div>
   );
 }

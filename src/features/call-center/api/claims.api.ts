@@ -117,6 +117,11 @@ interface BeClaimDetail {
   confidenceScore:       number | null;
   confidenceDescription: string | null;
   pendingCsrAudit:       boolean;
+  workOrderSentByEmail:  boolean;
+  workOrderSentByFax:    boolean;
+  workOrderSentAt:       string | null;
+  workOrderSentToEmail:  string | null;
+  workOrderFaxMarkedAt:  string | null;
   parts: Array<{
     id: string; partNumber: string; description: string | null;
     quantity: number; taxable: boolean;
@@ -218,6 +223,13 @@ function adaptClaimDetail(be: BeClaimDetail): ClaimDetail {
     })),
     totalEstimate: Number(be.totalEstimate),
     invoice: (be.invoice as ClaimDetail['invoice']) ?? emptyInvoice(),
+    workOrder: {
+      sentByEmail: be.workOrderSentByEmail,
+      sentByFax:   be.workOrderSentByFax,
+      sentAt:      be.workOrderSentAt,
+      sentToEmail: be.workOrderSentToEmail,
+      faxMarkedAt: be.workOrderFaxMarkedAt,
+    },
   };
 }
 
@@ -278,6 +290,45 @@ export const claimsApi = {
     body: { note: string },
   ): Promise<void> {
     await apiClient.post<void>(`/claims/${idOrControlNo}/abort`, body);
+  },
+
+  /** Emails the Work Order PDF to the supplied address. */
+  async sendWorkOrder(
+    idOrControlNo: string,
+    body: { email: string },
+  ): Promise<void> {
+    await apiClient.post<void>(`/claims/${idOrControlNo}/send-work-order`, body);
+  },
+
+  /** Marks the Work Order as sent via fax (no automation; just an audit timestamp). */
+  async markWorkOrderFaxed(idOrControlNo: string): Promise<void> {
+    await apiClient.post<void>(`/claims/${idOrControlNo}/mark-work-order-faxed`, {});
+  },
+
+  /**
+   * Downloads the Work Order PDF. apiClient can't return binary (it
+   * JSON-parses), so this uses raw fetch with credentials:'include' and
+   * triggers a browser download via an anchor click.
+   */
+  async downloadWorkOrderPdf(idOrControlNo: string): Promise<void> {
+    const base = (import.meta.env as { VITE_API_BASE_URL?: string }).VITE_API_BASE_URL ?? '/api/v1';
+    const url = `${base}/claims/${idOrControlNo}/work-order-pdf`;
+    const res = await fetch(url, {
+      credentials: 'include',
+      headers:     { 'ngrok-skip-browser-warning': 'true' },
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to download work order PDF: ${res.status} ${res.statusText}`);
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href     = objectUrl;
+    a.download = `work-order-${idOrControlNo}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(objectUrl);
   },
 };
 
