@@ -24,6 +24,10 @@ import { ClaimLogsModal } from '../components/ClaimLogsModal';
 import { CopyBlocksModal } from '../components/CopyBlocksModal';
 import { ExistingClientSearchModal } from '../components/ExistingClientSearchModal';
 import { SendWorkOrderModal } from '../components/SendWorkOrderModal';
+import { AddNagsModal } from '../components/AddNagsModal';
+import { AccessoryWizard } from '../components/AccessoryWizard';
+import { AddCalibrationModal } from '../components/AddCalibrationModal';
+import { TotalsPanel } from '../components/TotalsPanel';
 import { useClaimCopyBlocks } from '../hooks/useClaimCopyBlocks';
 import type { ClaimDetail } from '../types/claim-detail.types';
 import type { ClaimSummary } from '../types/claim.types';
@@ -608,7 +612,23 @@ export function NewClaimPage() {
           </TabsContent>
 
           <TabsContent value="parts">
-            <PartsAndInvoiceTab />
+            <PartsAndInvoiceTab
+              claimIdOrRef={savedClaim?.controlNo ?? null}
+              isClaimSaved={isSaved}
+              carrierValue={savedClaim?.carrier ?? ''}
+              workshopValue={savedClaim?.workshopName ?? ''}
+              vehicleYear={savedClaim?.vehicle.year ?? null}
+              vehicleMake={savedClaim?.vehicle.make ?? ''}
+              vehicleModel={savedClaim?.vehicle.model ?? ''}
+              vehicleBodyStyle={savedClaim?.vehicle.bodyStyle ?? ''}
+              onItemsChanged={async () => {
+                if (savedClaim?.controlNo) {
+                  const fresh = await claimsApi.findOne(savedClaim.controlNo);
+                  setSavedClaim(fresh);
+                }
+              }}
+              parts={savedClaim?.parts ?? []}
+            />
           </TabsContent>
         </div>
       </Tabs>
@@ -1076,39 +1096,119 @@ const AU_EXTRA_BUTTONS: ReadonlyArray<{ label: string; category: LineItemCategor
   { label: 'Add Rebate', category: 'REBATE' },
 ];
 
-function PartsAndInvoiceTab() {
+interface PartsAndInvoiceTabProps {
+  claimIdOrRef:     string | null;
+  isClaimSaved:    boolean;
+  carrierValue:    string;
+  workshopValue:   string;
+  vehicleYear:     number | null;
+  vehicleMake:     string;
+  vehicleModel:    string;
+  vehicleBodyStyle: string;
+  parts:           ReadonlyArray<{
+    id:           string;
+    partNumber:   string;
+    description:  string;
+    quantity:     number;
+    taxable:      boolean;
+    listPrice:    number;
+    shopPrice:    number;
+    carrierPrice: number;
+    nagsPartId:   string | null;
+  }>;
+  onItemsChanged:  () => Promise<void> | void;
+}
+
+function PartsAndInvoiceTab({
+  claimIdOrRef,
+  isClaimSaved,
+  carrierValue,
+  workshopValue,
+  vehicleYear,
+  vehicleMake,
+  vehicleModel,
+  vehicleBodyStyle,
+  parts,
+  onItemsChanged,
+}: PartsAndInvoiceTabProps) {
   const { code } = useCountry();
-  // Local state for now. Phase 6 wires this to the BE on Submit Claim — the
-  // backend create-claim flow will accept the parts array as part of the
-  // payload (or post them one-by-one to /claims/:id/parts).
-  const [items, _setItems] = useState<PartsLineItem[]>([]);
+  const [nagsOpen,        setNagsOpen]        = useState(false);
+  const [calibOpen,       setCalibOpen]       = useState(false);
+  const [wizardCtx,       setWizardCtx]       = useState<{ parentPartId: string; parentPartNumber: string; glassId: string } | null>(null);
+  const [removingId,      setRemovingId]      = useState<string | null>(null);
+  const [refreshKey,      setRefreshKey]      = useState(0);
+
+  const refresh = async () => {
+    await onItemsChanged();
+    setRefreshKey((k) => k + 1);
+  };
+
+  const canAddParts = isClaimSaved
+    && claimIdOrRef
+    && carrierValue.trim() !== ''
+    && workshopValue.trim() !== ''
+    && vehicleYear !== null
+    && vehicleMake.trim() !== ''
+    && vehicleModel.trim() !== ''
+    && vehicleBodyStyle.trim() !== '';
+
+  const gateReason = !isClaimSaved
+    ? 'Save the claim before adding parts'
+    : !canAddParts
+      ? 'Select carrier, workshop, and vehicle (year / make / model / body style) before adding parts'
+      : '';
 
   const actionButtons = code === 'AU'
     ? [...COMMON_ACTION_BUTTONS, ...AU_EXTRA_BUTTONS]
     : COMMON_ACTION_BUTTONS;
 
-  const handleAdd = (label: string, _category: LineItemCategory) => {
-    // Modal designs not yet in Figma — surface a friendly placeholder until
-    // the team confirms each modal's field set. Will be replaced one button
-    // at a time as the Figma pages land.
-    window.alert(`"${label}" form will open here — waiting on Figma for modal design.`);
+  const handleAdd = (label: string, category: LineItemCategory) => {
+    if (category === 'PART') {
+      setNagsOpen(true);
+    } else if (category === 'CALIBRATION') {
+      setCalibOpen(true);
+    } else {
+      // CUSTOM_PART / DEDUCTIBLE_BUY_BACK / LABOUR / REBATE — Sprint 4.
+      window.alert(`"${label}" — coming in Sprint 4.`);
+    }
   };
+
+  async function handleRemove(partId: string | undefined) {
+    if (!partId || !claimIdOrRef) return;
+    if (!window.confirm('Remove this line? Linked accessories on a glass row will become orphaned.')) return;
+    setRemovingId(partId);
+    try {
+      await claimsApi.removePart(claimIdOrRef, partId);
+      toast.success('Line removed');
+      await refresh();
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to remove line';
+      toast.error(message);
+    } finally {
+      setRemovingId(null);
+    }
+  }
 
   return (
     <div className="flex flex-col gap-6">
       {/* Country-aware action button bar */}
       <div className="flex flex-wrap gap-2">
-        {actionButtons.map(({ label, category }) => (
-          <Button
-            key={category}
-            variant="outline"
-            size="sm"
-            leftIcon={PlusIcon}
-            onClick={() => handleAdd(label, category)}
-          >
-            {label}
-          </Button>
-        ))}
+        {actionButtons.map(({ label, category }) => {
+          const disabled = !canAddParts && (category === 'PART' || category === 'CALIBRATION');
+          return (
+            <Button
+              key={category}
+              variant="outline"
+              size="sm"
+              leftIcon={PlusIcon}
+              disabled={disabled || undefined}
+              title={disabled ? gateReason : undefined}
+              onClick={() => handleAdd(label, category)}
+            >
+              {label}
+            </Button>
+          );
+        })}
       </div>
 
       {/* Parts List table */}
@@ -1128,14 +1228,14 @@ function PartsAndInvoiceTab() {
               </tr>
             </thead>
             <tbody>
-              {items.length === 0 ? (
+              {parts.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-sm text-muted-foreground">
                     No parts added yet
                   </td>
                 </tr>
               ) : (
-                items.map((item) => (
+                parts.map((item) => (
                   <tr key={item.id} className="border-b border-border/60 last:border-b-0">
                     <td className="py-4 pr-4 text-foreground">{item.partNumber || '—'}</td>
                     <td className="py-4 pr-4 text-foreground">{item.description}</td>
@@ -1146,10 +1246,11 @@ function PartsAndInvoiceTab() {
                     <td className="py-4 pr-4">
                       <button
                         type="button"
-                        className="text-sm font-medium text-destructive hover:underline"
-                        onClick={() => window.alert('Remove — wiring in Phase 6')}
+                        className="text-sm font-medium text-destructive hover:underline disabled:opacity-50"
+                        disabled={removingId === item.id}
+                        onClick={() => handleRemove(item.id)}
                       >
-                        Remove
+                        {removingId === item.id ? 'Removing…' : 'Remove'}
                       </button>
                     </td>
                   </tr>
@@ -1159,6 +1260,49 @@ function PartsAndInvoiceTab() {
           </table>
         </div>
       </section>
+
+      {/* Sprint 3 modals */}
+      {claimIdOrRef && (
+        <>
+          <AddNagsModal
+            isOpen={nagsOpen}
+            onClose={() => setNagsOpen(false)}
+            claimIdOrRef={claimIdOrRef}
+            onPartAdded={async (parent) => {
+              await refresh();
+              // Skip the wizard for rows without a NAGS glass id (rare —
+              // typically only when the catalog row was malformed). The
+              // CSR can still add accessories via Add Custom Part later.
+              if (parent.nagsGlassId == null) return;
+              setWizardCtx({
+                parentPartId:     parent.id,
+                parentPartNumber: parent.partNumber,
+                glassId:          parent.nagsGlassId,
+              });
+            }}
+          />
+          <AddCalibrationModal
+            isOpen={calibOpen}
+            onClose={() => setCalibOpen(false)}
+            claimIdOrRef={claimIdOrRef}
+            onComplete={refresh}
+          />
+          {wizardCtx && (
+            <AccessoryWizard
+              isOpen={true}
+              onClose={() => setWizardCtx(null)}
+              claimIdOrRef={claimIdOrRef}
+              parentPartId={wizardCtx.parentPartId}
+              parentPartNumber={wizardCtx.parentPartNumber}
+              glassId={wizardCtx.glassId}
+              onComplete={refresh}
+            />
+          )}
+        </>
+      )}
+
+      {/* Live totals — re-fetches pricing-preview on every mutation. */}
+      <TotalsPanel claimIdOrRef={claimIdOrRef} refreshKey={refreshKey} />
     </div>
   );
 }

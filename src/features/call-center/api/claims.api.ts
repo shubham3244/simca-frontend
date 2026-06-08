@@ -79,6 +79,9 @@ function buildQuery(params: ListClaimsParams): string {
 interface BeClaimDetail {
   id:                    string;
   shopId:                string;
+  /** Joined Shop.name — set on every findById response (Sprint 3). May be
+   *  empty string on legacy rows that didn't include the relation. */
+  workshopName:          string;
   controlNo:             string;
   status:                string;
   source:                string;
@@ -162,7 +165,7 @@ function adaptClaimDetail(be: BeClaimDetail): ClaimDetail {
     status:       be.status as ClaimDetail['status'],
     source:       (be.source as ClaimDetail['source']) ?? 'CSR',
     carrier:      be.carrier,
-    workshopName: '',
+    workshopName: be.workshopName ?? '',
     claimNumber:  be.claimNumber  ?? '',
     policyNumber: be.policyNumber ?? '',
     effectiveDate: be.effectiveDate ?? '',
@@ -210,12 +213,15 @@ function adaptClaimDetail(be: BeClaimDetail): ClaimDetail {
     })),
     pendingCsrAudit: be.pendingCsrAudit,
     parts: (be.parts ?? []).map((p) => ({
+      id:           p.id,
       partNumber:   p.partNumber,
       description:  p.description ?? '',
+      quantity:     p.quantity,
       taxable:      p.taxable,
       listPrice:    Number(p.listPrice),
       shopPrice:    Number(p.shopPrice),
       carrierPrice: Number(p.carrierPrice),
+      nagsPartId:   p.nagsPartId,
     })),
     labour: (be.labour ?? []).map((l) => ({
       label:  l.label,
@@ -330,7 +336,192 @@ export const claimsApi = {
     document.body.removeChild(a);
     URL.revokeObjectURL(objectUrl);
   },
+
+  // ── Sprint 3 — NAGS parts + pricing-preview ────────────────────────────
+
+  /** NAGS prefix codes available for this claim's vehicle. The FE
+   *  AddNagsModal uses this to build dynamic tabs — Honda gets F_ prefixes,
+   *  Ford gets D_ prefixes, special vehicles can have a mix. */
+  async getNagsPrefixes(idOrControlNo: string): Promise<NagsPrefix[]> {
+    const env = await apiClient.get<Envelope<NagsPrefix[]>>(
+      `/claims/${encodeURIComponent(idOrControlNo)}/nags/prefixes`,
+    );
+    return env.data;
+  },
+
+  /** Priced NAGS glass parts for a claim's vehicle (single Sale column). */
+  async getNagsParts(
+    idOrControlNo: string,
+    category:      string,
+  ): Promise<NagsPartRow[]> {
+    const env = await apiClient.get<Envelope<NagsPartRow[]>>(
+      `/claims/${encodeURIComponent(idOrControlNo)}/nags/parts?category=${encodeURIComponent(category)}`,
+    );
+    return env.data;
+  },
+
+  /** NAGS accessories for a chosen glass row, split by adhesive/moulding/hardware.
+   *  glassId is the NAGS_GLASS_ID string from /nags/parts (NVarChar(7)). */
+  async getNagsAccessories(
+    idOrControlNo: string,
+    glassId:       string,
+    kind:          'ADHESIVE' | 'MOULDING' | 'HARDWARE',
+  ): Promise<NagsAccessoryRow[]> {
+    const env = await apiClient.get<Envelope<NagsAccessoryRow[]>>(
+      `/claims/${encodeURIComponent(idOrControlNo)}/nags/accessories?glassId=${encodeURIComponent(glassId)}&kind=${kind}`,
+    );
+    return env.data;
+  },
+
+  /** Add a part line. Sprint 3 — accepts lineType/glassCategory/linkedToPartId etc.
+   *  Routes through adaptClaimDetail so the returned shape matches what
+   *  findOne/create/update emit (flat fields, Decimal → number, parts[].id
+   *  present so AccessoryWizard can attach via linkedToPartId). */
+  async addPart(idOrControlNo: string, dto: AddPartInput): Promise<ClaimDetail> {
+    const env = await apiClient.post<Envelope<BeClaimDetail>>(
+      `/claims/${encodeURIComponent(idOrControlNo)}/parts`,
+      dto,
+    );
+    return adaptClaimDetail(env.data);
+  },
+
+  /** Remove a part line. No cascade — accessories linked to a removed glass row stay alive. */
+  async removePart(idOrControlNo: string, partId: string): Promise<void> {
+    await apiClient.delete(
+      `/claims/${encodeURIComponent(idOrControlNo)}/parts/${encodeURIComponent(partId)}`,
+    );
+  },
+
+  /** Read-only pricing preview — subtotals by lineType + tax breakdown + total. */
+  async getPricingPreview(idOrControlNo: string): Promise<PricingPreview> {
+    const env = await apiClient.get<Envelope<PricingPreview>>(
+      `/claims/${encodeURIComponent(idOrControlNo)}/pricing-preview`,
+    );
+    return env.data;
+  },
 };
+
+// ── Sprint 3 types ─────────────────────────────────────────────────────────
+
+/** @deprecated Use NagsPrefix[] from getNagsPrefixes — categories are vehicle-specific, not a fixed enum. */
+export type NagsCategoryCode = 'FB' | 'FD' | 'FQ' | 'FW';
+
+/** A NAGS prefix code + human label for one tab in AddNagsModal. */
+export interface NagsPrefix {
+  /** 2-char code, e.g. "FW" (Foreign Windshield) or "DW" (Domestic Windshield-grouped). */
+  code:  string;
+  /** Human-readable description from NAGS_PREFIX.DSC. */
+  label: string;
+}
+export type AccessoryKind    = 'ADHESIVE' | 'MOULDING' | 'HARDWARE';
+export type GlassCategory    =
+  | 'DOMESTIC_WINDSHIELD'
+  | 'FOREIGN_WINDSHIELD'
+  | 'DOMESTIC_TEMPERED'
+  | 'FOREIGN_TEMPERED'
+  | 'NONE';
+
+export interface NagsPartRow {
+  /** NAGS_GLASS_ID is NVarChar(7) — e.g. "FW04260". Not numeric. */
+  nagsGlassId:   string | null;
+  partNumber:    string | null;
+  prefixCd:      string | null;
+  description:   string | null;
+  glassColor:    string | null;
+  labourHours:   number | null;
+  listPrice:     number | null;
+  shopPrice:     number | null;
+  carrierPrice:  number | null;
+  glassCategory: GlassCategory;
+}
+
+export interface NagsAccessoryRow {
+  nagsHwId:        number | null;
+  description:     string | null;
+  hwTypeCd:        string | null;
+  defaultQuantity: number;
+  placementSeq:    number | null;
+  callout:         string | null;
+}
+
+export interface AddPartInput {
+  partNumber:      string;
+  description?:    string;
+  quantity?:       number;
+  taxable?:        boolean;
+  listPrice?:      number;
+  shopPrice?:      number;
+  carrierPrice?:   number;
+  nagsPartId?:     string;
+  lineType?:       'GLASS' | 'ADHESIVE' | 'MOULDING' | 'HARDWARE' | 'CALIBRATION' | 'OTHER';
+  linkedToPartId?: string;
+  glassCategory?:  GlassCategory;
+  prefixCd?:       string;
+  labourHours?:    number;
+  kitSize?:        number;
+}
+
+export interface PricingPreviewLine {
+  id:             string;
+  partNumber:     string;
+  description:    string | null;
+  lineType:       string;
+  quantity:       number;
+  linkedToPartId: string | null;
+  glassCategory:  string;
+  listPrice:      number;
+  shopPrice:      number;
+  carrierPrice:   number;
+  taxable:        boolean;
+}
+
+export interface PricingPreviewLabour {
+  id:     string;
+  label:  string;
+  amount: number;
+}
+
+export interface PricingPreviewSubtotals {
+  glass:       number;
+  adhesive:    number;
+  moulding:    number;
+  hardware:    number;
+  calibration: number;
+  labour:      number;
+  materials:   number;
+  labor:       number;
+}
+
+export interface ComputedTaxComponent {
+  name:   string;
+  rate:   number;
+  base:   'PRE_TAX' | 'PRE_TAX_PLUS_GST';
+  amount: number;
+}
+
+export interface PricingPreview {
+  rule: {
+    id:                string;
+    version:           number;
+    name:              string;
+    /** Live calibration flats — AddCalibrationModal reads these instead of
+     *  hardcoding §10 fixture values. Different per shop. */
+    calibration:       { static: number; dynamic: number; double: number };
+    glassLaborRate:    number;
+    defaultHourlyRate: number;
+    /** Kit-flat lookup table — AccessoryWizard's adhesive kit-size Select
+     *  populates from these keys. */
+    kitFlatByHours:    Record<string, number>;
+  };
+  lines:        PricingPreviewLine[];
+  labour:       PricingPreviewLabour[];
+  subtotals:    PricingPreviewSubtotals;
+  preTaxAmount: number;
+  tax:          { components: ComputedTaxComponent[]; total: number };
+  total:        number;
+  deductible:   number;
+  totalDue:     number;
+}
 
 /** Block keys accepted by `recordBlockCopyAudit`. Mirrors the BE enum. */
 export const BLOCK_COPY_KEYS = ['insurer', 'shop', 'customer', 'vehicle', 'notes'] as const;

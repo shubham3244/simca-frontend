@@ -46,12 +46,19 @@ export interface RecommendedPart {
 }
 
 export interface ClaimPart {
-  partNumber: string;
-  description: string;
-  taxable: boolean;
-  listPrice: number;
-  shopPrice: number;
+  /** Always present from BE — used as React key and as linkedToPartId source
+   *  when the AccessoryWizard attaches accessories to a parent glass row. */
+  id:           string;
+  partNumber:   string;
+  description:  string;
+  /** From BE; defaults to 1 for non-batched glass adds. */
+  quantity:     number;
+  taxable:      boolean;
+  listPrice:    number;
+  shopPrice:    number;
   carrierPrice: number;
+  /** Optional NAGS cross-ref (e.g. 'FW04260GTNN'). Null for custom parts. */
+  nagsPartId:   string | null;
 }
 
 export interface LabourLine {
