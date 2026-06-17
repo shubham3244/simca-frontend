@@ -34,6 +34,10 @@ export interface ListClaimsParams {
 
 export interface CreateClaimInput {
   customerId:          string;
+  /** Fulfilment shop the claim is assigned to — CSR picks it from the
+   *  workshop dropdown on create. The BE CreateClaimDto accepts it; for
+   *  shop-scoped callers the tenant extension overrides it anyway. */
+  shopId?:             string;
   carrier:             string;
   source?:             'CSR' | 'CUSTOMER' | 'WORKSHOP' | 'API';
   claimNumber?:        string;
@@ -56,6 +60,16 @@ export interface CreateClaimInput {
   externalNote?:       string;
   internalNotes?:      string;
 }
+
+/**
+ * Fields PATCHable on an existing claim beyond the create shape.
+ * `pendingCsrAudit: false` is the CSR's audit-approval action — the BE's
+ * UpdateClaimDto accepts it and writes a dedicated `claim.csr_audit_approved`
+ * audit row on the true→false transition.
+ */
+export type UpdateClaimInput = Partial<CreateClaimInput> & {
+  pendingCsrAudit?: boolean;
+};
 
 function buildQuery(params: ListClaimsParams): string {
   const usp = new URLSearchParams();
@@ -258,15 +272,37 @@ export const claimsApi = {
     return adaptClaimDetail(env.data);
   },
 
-  async update(idOrControlNo: string, input: Partial<CreateClaimInput>): Promise<ClaimDetail> {
+  async update(idOrControlNo: string, input: UpdateClaimInput): Promise<ClaimDetail> {
     const env = await apiClient.patch<Envelope<BeClaimDetail>>(`/claims/${idOrControlNo}`, input);
     return adaptClaimDetail(env.data);
   },
 
-  async getAuditLog(idOrControlNo: string): Promise<AuditLogRow[]> {
-    const env = await apiClient.get<Envelope<{ items: AuditLogRow[] }>>(
-      `/claims/${idOrControlNo}/audit-log`,
-    );
+  /**
+   * Per-claim audit log. Pass `before` (ISO timestamp) + `beforeId` (UUID)
+   * to walk backwards through history — the BE returns the 200 rows
+   * immediately older than that (createdAt, id) pair. No cursor returns
+   * the newest 200.
+   *
+   * Keyset pagination (vs offset) avoids the "row inserted between
+   * fetches shifts the offset" race that page-numbered pagination has
+   * on an append-only timeline. The id tie-breaker is required —
+   * timestamp-only cursors silently skip rows that share an exact
+   * createdAt (which happens for same-request audit.write calls, e.g.
+   * claim.glass_added + claim.labour_added inside addPart).
+   */
+  async getAuditLog(
+    idOrControlNo: string,
+    before?:       string,
+    beforeId?:     string,
+  ): Promise<AuditLogRow[]> {
+    const params = new URLSearchParams();
+    if (before)   params.set('before', before);
+    if (beforeId) params.set('beforeId', beforeId);
+    const qs   = params.toString();
+    const path = qs
+      ? `/claims/${idOrControlNo}/audit-log?${qs}`
+      : `/claims/${idOrControlNo}/audit-log`;
+    const env = await apiClient.get<Envelope<{ items: AuditLogRow[] }>>(path);
     return env.data.items;
   },
 
@@ -349,13 +385,28 @@ export const claimsApi = {
     return env.data;
   },
 
-  /** Priced NAGS glass parts for a claim's vehicle (single Sale column). */
+  /** Priced NAGS glass parts for a claim's vehicle (single Shop $ column;
+   *  multi-supplier PGW/Pilkington/Carlite ingest deferred to Sprint 4). */
   async getNagsParts(
     idOrControlNo: string,
     category:      string,
   ): Promise<NagsPartRow[]> {
     const env = await apiClient.get<Envelope<NagsPartRow[]>>(
       `/claims/${encodeURIComponent(idOrControlNo)}/nags/parts?category=${encodeURIComponent(category)}`,
+    );
+    return env.data;
+  },
+
+  /** Priced OEM glass parts (separate OEM catalog, not a filter on NAGS).
+   *  Same columns as NAGS plus a manufacturer, no OEM-cross. listPrice is
+   *  frequently null — NAGS doesn't carry OEM dealer prices — in which case
+   *  the CSR enters the price on add. Powers the OEM source tab. */
+  async getOemParts(
+    idOrControlNo: string,
+    category:      string,
+  ): Promise<OemPartRow[]> {
+    const env = await apiClient.get<Envelope<OemPartRow[]>>(
+      `/claims/${encodeURIComponent(idOrControlNo)}/nags/oem-parts?category=${encodeURIComponent(category)}`,
     );
     return env.data;
   },
@@ -385,6 +436,19 @@ export const claimsApi = {
     return adaptClaimDetail(env.data);
   },
 
+  /** Add a labour line (Sprint 3 charges row — AU "Add Labour" button).
+   *  Flows into the Labour subtotal on the pricing preview. */
+  async addLabour(
+    idOrControlNo: string,
+    dto: { label: string; amount: number },
+  ): Promise<ClaimDetail> {
+    const env = await apiClient.post<Envelope<BeClaimDetail>>(
+      `/claims/${encodeURIComponent(idOrControlNo)}/labour`,
+      dto,
+    );
+    return adaptClaimDetail(env.data);
+  },
+
   /** Remove a part line. No cascade — accessories linked to a removed glass row stay alive. */
   async removePart(idOrControlNo: string, partId: string): Promise<void> {
     await apiClient.delete(
@@ -399,7 +463,60 @@ export const claimsApi = {
     );
     return env.data;
   },
+
+  /**
+   * Generate (or regenerate) the claim's invoice. One invoice per claim —
+   * re-POSTing recalculates totals from the current parts + labour while
+   * preserving the invoice number. All body fields optional:
+   *   - omit taxPercent → BE auto-resolves tax from the SHOP's region
+   *     (tax follows the shop's location, not the customer's — same
+   *     source as the pricing preview)
+   *   - omit deductible → falls back to the claim's stored deductible
+   *   - omit invoiceNumber → BE auto-generates INV-YYYY-XXXX
+   * Side effect: flips claim status OPEN/IN_PROCESS → INVOICED.
+   */
+  async generateInvoice(
+    idOrControlNo: string,
+    input: GenerateInvoiceInput = {},
+  ): Promise<GeneratedInvoice> {
+    const env = await apiClient.post<Envelope<GeneratedInvoice>>(
+      `/claims/${encodeURIComponent(idOrControlNo)}/invoice`,
+      input,
+    );
+    return env.data;
+  },
 };
+
+export interface GenerateInvoiceInput {
+  /** Manual single-rate override. Omit for automatic customer-province
+   *  resolution (HST/GST/QST etc.). */
+  taxPercent?:   number;
+  shopAdminFee?: number;
+  /** Override the claim's stored deductible. */
+  deductible?:   number;
+  invoiceNumber?: string;
+  /** ISO date string; defaults to now on the BE. */
+  invoiceDate?:  string;
+}
+
+export interface GeneratedInvoice {
+  id:            string;
+  invoiceNumber: string;
+  invoiceDate:   string | null;
+  shopAmount:    number;
+  preTaxAmount:  number;
+  /** Effective combined rate (e.g. 13 for ON, 14.975 for QC). */
+  taxPercent:    number;
+  taxAmount:     number;
+  shopAdminFee:  number;
+  shopAdminTax:  number;
+  deductible:    number;
+  totalSum:      number;
+  variance:      number;
+  taxBreakdown:  ComputedTaxComponent[];
+  batchNo:       string | null;
+  exportedAt:    string | null;
+}
 
 // ── Sprint 3 types ─────────────────────────────────────────────────────────
 
@@ -428,6 +545,30 @@ export interface NagsPartRow {
   prefixCd:      string | null;
   description:   string | null;
   glassColor:    string | null;
+  /** Comma-separated OEM SKUs from NAGS_OEM_GLASS_XREF (e.g.
+   *  "73111-TBA-A01") — rendered as the OEM Cross column for CSR↔insurer
+   *  communication. Null when the catalog has no cross-reference. */
+  oemCross:      string | null;
+  labourHours:   number | null;
+  listPrice:     number | null;
+  shopPrice:     number | null;
+  carrierPrice:  number | null;
+  glassCategory: GlassCategory;
+}
+
+/** A priced OEM glass row (separate OEM catalog). Mirrors NagsPartRow's
+ *  columns so the OEM source tab can reuse the same table, plus a
+ *  `manufacturer` column (OEM-only) and `oemGlassId`. No `oemCross` — the
+ *  part itself IS the OEM part. `listPrice` is often null (no OEM dealer
+ *  price in NAGS); the CSR enters the price on add when so. */
+export interface OemPartRow {
+  oemGlassId:    string | null;
+  nagsGlassId:   string | null;
+  partNumber:    string | null;
+  manufacturer:  string | null;
+  prefixCd:      string | null;
+  description:   string | null;
+  glassColor:    string | null;
   labourHours:   number | null;
   listPrice:     number | null;
   shopPrice:     number | null;
@@ -436,16 +577,31 @@ export interface NagsPartRow {
 }
 
 export interface NagsAccessoryRow {
-  nagsHwId:        number | null;
+  /** NAGS_HW_ID — NVarChar(9) string like "HAH000004" / "GGG DW2194 BTM".
+   *  Surfaces as the Part Number column in AccessoryWizard. Was incorrectly
+   *  typed as `number | null` in Sprint 3.5 even though the wire shape is a
+   *  string — fixed in Sprint 3.6. */
+  nagsHwId:        string | null;
+  /** Composed server-side as "(HW_TYPE.DSC) QUAL_TEXT" — e.g.
+   *  "(Adhesive) Urethane, Dam, Primer" / "(Moulding) Side, Kit". Falls
+   *  back to "(HW_TYPE.DSC)" when the part has no qualifier rows. */
   description:     string | null;
   hwTypeCd:        string | null;
   defaultQuantity: number;
   placementSeq:    number | null;
   callout:         string | null;
+  /** Comma-separated manufacturer names from NAGS_MF_HW_XREF (Sprint 3.5).
+   *  Adhesives often null when catalog has no MF xref. */
+  manufacturer:    string | null;
+  /** True when this hardware has linked notes; FE shows "See notes" link
+   *  that lazy-loads via /hardware/notes on click. */
+  hasNotes:        boolean;
 }
 
 export interface AddPartInput {
-  partNumber:      string;
+  /** Required for every line type EXCEPT REPAIR — for repairs the backend
+   *  defaults it to the computed WR/CR code, so the picker omits it. */
+  partNumber?:     string;
   description?:    string;
   quantity?:       number;
   taxable?:        boolean;
@@ -453,12 +609,25 @@ export interface AddPartInput {
   shopPrice?:      number;
   carrierPrice?:   number;
   nagsPartId?:     string;
-  lineType?:       'GLASS' | 'ADHESIVE' | 'MOULDING' | 'HARDWARE' | 'CALIBRATION' | 'OTHER';
+  lineType?:       'GLASS' | 'ADHESIVE' | 'MOULDING' | 'HARDWARE' | 'CALIBRATION' | 'REPAIR' | 'BUY_BACK' | 'REBATE' | 'OTHER';
   linkedToPartId?: string;
   glassCategory?:  GlassCategory;
   prefixCd?:       string;
   labourHours?:    number;
   kitSize?:        number;
+  // ── Repair line (lineType='REPAIR') ──────────────────────────────────────
+  // One POST per chip/crack. Price is server-driven: chips by SEQUENCE
+  // (WR-1/2/3, computed backend-side), cracks by LENGTH band (repairTier →
+  // CR-1/2/3). Send NO price and NO partNumber for repairs.
+  repairType?:     'CHIP' | 'CRACK';
+  /** CRACK only: crack length band 1/2/3 → CR-1/2/3. Ignored for chips. */
+  repairTier?:     number;
+  /** Recorded label only (chip type e.g. "Bullseye", or crack length label). */
+  repairSizeCode?: string;
+  /** Recorded only — does NOT gate repair vs replace. */
+  lineOfVision?:   boolean;
+  /** Recorded windshield location point(s), e.g. ["CENTER_TOP"]. Does not price. */
+  damageZones?:    string[];
 }
 
 export interface PricingPreviewLine {

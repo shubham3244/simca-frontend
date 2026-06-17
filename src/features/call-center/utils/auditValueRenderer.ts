@@ -51,9 +51,132 @@ const RAW_NUMBER_FIELDS = new Set([
   'vehicleYear', 'taxPercent',
 ]);
 
-const TRUNCATE_TO        = 60;
-const TRUNCATE_FROM_TO   = 40;
+// Sprint 3.11 — bumped truncation thresholds. The old 60/40 chars meant
+// even short notes got an ellipsis users had to hover to read. Inline
+// expansion ("Show more") handles values past these thresholds, and JSON
+// values go to a dedicated viewer instead of inline. These caps are
+// "show how much text fits on one line of the row" — not "max value
+// length we tolerate".
+const TRUNCATE_TO        = 200;
+const TRUNCATE_FROM_TO   = 100;
 const EM_DASH            = '—';
+
+/**
+ * True when the raw field key carries information beyond the humanised
+ * label. Avoids the noisy "Carrier `carrier`" / "Loss Date `lossDate`"
+ * pairing for the common case where humanising a camelCase field name
+ * just lowercases-and-spaces the raw key. Useful chips are kept (units
+ * like `vehicleOdometerKm` ↔ "Vehicle Odometer (km)", acronyms like
+ * `vehicleVin` ↔ "Vehicle VIN" actually differ when collapsed).
+ *
+ *   isMeaningfulRawName('carrier',         'Carrier')             → false (chip hidden)
+ *   isMeaningfulRawName('lossDate',        'Loss Date')           → false
+ *   isMeaningfulRawName('vehicleYear',     'Vehicle Year')        → false
+ *   isMeaningfulRawName('vehicleVin',      'Vehicle VIN')         → false  (after collapse: vehiclevin == vehiclevin)
+ *   isMeaningfulRawName('vehicleOdometerKm','Vehicle Odometer (km)') → true (parens differ)
+ *   isMeaningfulRawName('provinceState',   'Province / State')    → true   (slash differs)
+ *   isMeaningfulRawName('HDS_UP_DISP_FLAG','Heads Up Display')    → true   (totally different)
+ */
+export function isMeaningfulRawName(field: string, label: string): boolean {
+  if (!field || field === '(raw)' || field === '(from-to)') return false;
+  // Collapse: lowercase, strip all non-alphanumerics (spaces, slashes,
+  // parens, underscores, hyphens). Equal under collapse → chip is noise.
+  const collapse = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return collapse(field) !== collapse(label);
+}
+
+/**
+ * "Inline-able" JSON: a small flat object/array that's clearer rendered
+ * as inline `key: value, key: value` than via the modal JSON viewer.
+ *
+ * Rules:
+ *   - ≤ 3 own enumerable keys (or array length)
+ *   - All values are primitives (string, number, boolean, null) — no
+ *     nested objects or arrays
+ *   - The would-be inline string is ≤ ~200 chars
+ *
+ * Reserves the JSON viewer for genuinely complex payloads (price rule
+ * blobs, nested insurer envelopes, multi-row arrays of records) where
+ * pretty-printing actually helps.
+ */
+export function isInlineableObject(obj: object): boolean {
+  if (Array.isArray(obj)) {
+    if (obj.length > 3) return false;
+    for (const v of obj) if (!isPrimitive(v)) return false;
+    return formatObjectInline(obj).length <= 200;
+  }
+  const keys = Object.keys(obj);
+  if (keys.length === 0 || keys.length > 3) return false;
+  for (const k of keys) {
+    const v = (obj as Record<string, unknown>)[k];
+    if (!isPrimitive(v)) return false;
+  }
+  return formatObjectInline(obj).length <= 200;
+}
+
+function isPrimitive(v: unknown): boolean {
+  if (v === null) return true;
+  const t = typeof v;
+  return t === 'string' || t === 'number' || t === 'boolean';
+}
+
+/**
+ * Render a small object as "key: value, key: value" (or "[v1, v2, v3]"
+ * for arrays). String values are wrapped in quotes only if they contain
+ * a comma or colon — otherwise omit quotes to keep the line scannable.
+ */
+export function formatObjectInline(obj: object): string {
+  if (Array.isArray(obj)) {
+    return '[' + obj.map(formatPrimitive).join(', ') + ']';
+  }
+  return Object.entries(obj as Record<string, unknown>)
+    .map(([k, v]) => `${k}: ${formatPrimitive(v)}`)
+    .join(', ');
+}
+
+function formatPrimitive(v: unknown): string {
+  if (v === null) return '—';
+  if (typeof v === 'string') {
+    // Wrap in quotes only when ambiguous (contains a separator we use).
+    return /[:,]/.test(v) ? `"${v}"` : v;
+  }
+  return String(v);
+}
+
+/**
+ * Detect a JSON-shaped value. Used by the renderer to decide whether a
+ * change-line gets the inline "Show more" treatment or the dedicated
+ * "View JSON" modal button.
+ *
+ *   - Already-parsed object/array (not Date) → returned verbatim
+ *   - String that parses to an object/array → returned parsed
+ *   - Anything else → null (regular truncation applies)
+ *
+ * Strings that JSON.parse to a primitive (just `42` or `"foo"`) are
+ * NOT treated as JSON — they get the normal string formatter. Otherwise
+ * a deductible value of "443.43" would render as a JSON modal, which is
+ * absurd.
+ */
+export function detectJson(value: unknown): object | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'object') {
+    if (value instanceof Date) return null;
+    // Arrays are objects too.
+    return value;
+  }
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (trimmed.length < 2) return null;
+  // Cheap pre-check before paying JSON.parse cost on every value.
+  if (trimmed[0] !== '{' && trimmed[0] !== '[') return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (parsed === null || typeof parsed !== 'object') return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Label humanisation
@@ -160,22 +283,31 @@ export function isPerFieldDiff(v: unknown): v is Record<string, FromToPair> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface ChangeLine {
-  /** Raw field name (unique key for React) */
+  /** Raw stable field name — used as React key AND surfaced in the UI as a
+   *  small monospace badge next to the humanised label so a Manager or
+   *  Dev can grep the DB / backend logs with the same key. */
   field:        string;
   /** Humanised label, e.g. 'Vehicle VIN' */
   label:        string;
   /** Truncated formatted "to" value, e.g. '$500.00' */
   toDisplay:    string;
-  /** Full untruncated "to" value — used as `title` tooltip when truncated */
+  /** Full untruncated "to" value — used for the inline "Show more" expander */
   toFull:       string;
   /** True if `toDisplay` was truncated */
   toTruncated:  boolean;
+  /** When the "to" value is JSON-shaped (object/array, or a string that
+   *  parses to one), the parsed object is surfaced here so the renderer
+   *  can show a "View JSON" affordance instead of an enormous truncated
+   *  string. Null/undefined for normal text values. */
+  toJson?:      object | null;
   /** Truncated formatted "from" value; absent for Shape D (no prior state) */
   fromDisplay?: string;
   /** Full untruncated "from" value */
   fromFull?:    string;
   /** True if `fromDisplay` was truncated */
   fromTruncated?: boolean;
+  /** When the "from" value is JSON-shaped, the parsed object. */
+  fromJson?:    object | null;
 }
 
 /**
@@ -212,50 +344,48 @@ export function getChangeLines(action: string, changes: AuditChanges): ChangeLin
 
   // Shape C — per-field diff.
   if (isPerFieldDiff(changes)) {
-    return Object.entries(changes).map(([field, pair]) => {
-      const toRaw   = formatFieldValue(field, pair.to);
-      const fromRaw = formatFieldValue(field, pair.from);
-      const to      = truncate(toRaw,   TRUNCATE_TO);
-      const from    = truncate(fromRaw, TRUNCATE_FROM_TO);
-      return {
-        field,
-        label:         fieldLabel(field),
-        toDisplay:     to.display,
-        toFull:        to.full,
-        toTruncated:   to.truncated,
-        fromDisplay:   from.display,
-        fromFull:      from.full,
-        fromTruncated: from.truncated,
-      };
-    });
+    return Object.entries(changes).map(([field, pair]) => buildLine(field, pair.to, pair.from));
   }
 
   // Shape D — arbitrary record. Skip Shape B remnant (`{from, to}` shape on
   // a non-status action would be unusual; render generically).
   if (isFromToPair(changes)) {
-    const toRaw = formatFieldValue('(value)', changes.to);
-    const to    = truncate(toRaw, TRUNCATE_TO);
-    return [{
-      field:       '(from-to)',
-      label:       'Change',
-      toDisplay:   to.display,
-      toFull:      to.full,
-      toTruncated: to.truncated,
-      fromDisplay: (() => truncate(formatFieldValue('(value)', changes.from), TRUNCATE_FROM_TO))().display,
-      fromFull:    formatFieldValue('(value)', changes.from),
-      fromTruncated: false,
-    }];
+    return [buildLine('(from-to)', changes.to, changes.from, 'Change')];
   }
 
-  return Object.entries(changes).map(([field, value]) => {
-    const toRaw = formatFieldValue(field, value);
-    const to    = truncate(toRaw, TRUNCATE_TO);
-    return {
-      field,
-      label:       fieldLabel(field),
-      toDisplay:   to.display,
-      toFull:      to.full,
-      toTruncated: to.truncated,
-    };
-  });
+  return Object.entries(changes).map(([field, value]) => buildLine(field, value, undefined));
+}
+
+/** Internal helper — builds a ChangeLine with JSON detection on both
+ *  sides. JSON detection runs on the RAW value, not the formatted string,
+ *  so a stringified blob is recognised by its shape rather than its
+ *  printed form. */
+function buildLine(
+  field:       string,
+  toValue:     unknown,
+  fromValue:   unknown,
+  labelOverride?: string,
+): ChangeLine {
+  const toJson   = detectJson(toValue);
+  const fromJson = fromValue === undefined ? null : detectJson(fromValue);
+  const labelKey = field === '(from-to)' ? '(value)' : field;
+  const toRaw    = formatFieldValue(labelKey, toValue);
+  const to       = truncate(toRaw, TRUNCATE_TO);
+  const out: ChangeLine = {
+    field,
+    label:       labelOverride ?? fieldLabel(field),
+    toDisplay:   to.display,
+    toFull:      to.full,
+    toTruncated: to.truncated,
+    toJson,
+  };
+  if (fromValue !== undefined) {
+    const fromRaw = formatFieldValue(labelKey, fromValue);
+    const from    = truncate(fromRaw, TRUNCATE_FROM_TO);
+    out.fromDisplay   = from.display;
+    out.fromFull      = from.full;
+    out.fromTruncated = from.truncated;
+    out.fromJson      = fromJson;
+  }
+  return out;
 }

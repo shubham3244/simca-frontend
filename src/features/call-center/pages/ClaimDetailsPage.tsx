@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/Tabs';
 import { ClaimInfoTab } from '../components/ClaimInfoTab';
@@ -15,9 +16,13 @@ export function ClaimDetailsPage() {
   const params = useParams<{ controlNo: string }>();
   const [tab, setTab] = useState<TabValue>('info');
 
-  const [claim,   setClaim]   = useState<ClaimDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error,   setError]   = useState<string | null>(null);
+  const [claim,     setClaim]     = useState<ClaimDetail | null>(null);
+  const [loading,   setLoading]   = useState(true);
+  const [error,     setError]     = useState<string | null>(null);
+  /** True while a PATCH /claims/:id { pendingCsrAudit: false } request is
+   *  in flight. Used to disable the Approve button so a CSR can't
+   *  double-click it and emit two audit rows. */
+  const [approving, setApproving] = useState(false);
 
   useEffect(() => {
     if (!params.controlNo) return;
@@ -40,9 +45,33 @@ export function ClaimDetailsPage() {
     return () => { cancelled = true; };
   }, [params.controlNo, navigate]);
 
-  const handleApprove = () => {
-    // TODO: wire to PATCH /claims/:id { pendingCsrAudit: false } in a follow-up step.
-    navigate('/call-center/claims');
+  /**
+   * Sprint 2 completion (2026-06-09): the CSR approves the recommended-parts
+   * audit. PATCHes pendingCsrAudit:false so the workshop's amber alert clears
+   * and the BE writes a dedicated `claim.csr_audit_approved` audit row.
+   * Navigates back to the queue afterward — approval is the end-state of the
+   * CSR's review session for this claim.
+   *
+   * NOTE: this page is currently unrouted (/call-center/claims/:controlNo
+   * goes to NewClaimPage edit mode, which hosts PendingCsrAuditBanner for
+   * the same action). Kept correct so re-routing it later doesn't revive
+   * a stale handler.
+   */
+  const handleApprove = async () => {
+    if (!claim || approving) return;
+    setApproving(true);
+    try {
+      await claimsApi.update(claim.controlNo, { pendingCsrAudit: false });
+      toast.success(`Recommended parts approved — ${claim.controlNo}`, { duration: 6000 });
+      navigate('/call-center/claims');
+    } catch (err) {
+      const apiErr = err as ApiErrorResponse | undefined;
+      toast.error(apiErr?.message ?? 'Failed to approve recommendations. Please try again.');
+      // Leave the user on the page so they can retry — don't navigate away
+      // on failure.
+    } finally {
+      setApproving(false);
+    }
   };
 
   if (loading) {
@@ -110,6 +139,7 @@ export function ClaimDetailsPage() {
             <ClaimInfoTab
               claim={claim}
               onApproveRecommendations={handleApprove}
+              approving={approving}
             />
           </TabsContent>
           <TabsContent value="parts">

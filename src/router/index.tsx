@@ -27,11 +27,10 @@ const ClaimsListPage = lazy(() =>
     default: m.ClaimsListPage,
   })),
 );
-const ClaimDetailsPage = lazy(() =>
-  import('../features/call-center/pages/ClaimDetailsPage').then((m) => ({
-    default: m.ClaimDetailsPage,
-  })),
-);
+// NOTE: ClaimDetailsPage exists in the codebase but is intentionally not
+// routed — /call-center/claims/:controlNo goes to NewClaimPage (edit mode),
+// which hosts the PendingCsrAuditBanner for audit approval. Re-add a lazy
+// import here if/when the read-only details view returns.
 const NewClaimPage = lazy(() =>
   import('../features/call-center/pages/NewClaimPage').then((m) => ({
     default: m.NewClaimPage,

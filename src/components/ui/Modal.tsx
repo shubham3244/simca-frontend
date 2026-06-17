@@ -7,8 +7,13 @@ interface ModalProps {
   onClose: () => void;
   title?: ReactNode;
   children: ReactNode;
-  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
+  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl';
   closeOnBackdropClick?: boolean;
+  /** When false, the Escape key does NOT call onClose. Useful when a
+   *  parent modal is hosting an inner modal (e.g. ClaimLogsModal opens
+   *  JsonViewerModal) — both modals would otherwise hear the same
+   *  document-level keydown and close together. Defaults to true. */
+  closeOnEscape?: boolean;
   ariaLabel?: string;
   contentClassName?: string;
 }
@@ -19,6 +24,7 @@ const widthMap = {
   lg: 'max-w-2xl',
   xl: 'max-w-3xl',
   '2xl': 'max-w-4xl',
+  '3xl': 'max-w-5xl',
 };
 
 export function Modal({
@@ -28,6 +34,7 @@ export function Modal({
   children,
   maxWidth = 'lg',
   closeOnBackdropClick = true,
+  closeOnEscape = true,
   ariaLabel,
   contentClassName,
 }: ModalProps) {
@@ -50,7 +57,7 @@ export function Modal({
     document.body.style.overflow = 'hidden';
 
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCloseRef.current();
+      if (event.key === 'Escape' && closeOnEscape) onCloseRef.current();
     };
     document.addEventListener('keydown', handleKey);
 
@@ -82,7 +89,7 @@ export function Modal({
       document.removeEventListener('keydown', handleKey);
       previouslyFocused.current?.focus();
     };
-  }, [isOpen]);
+  }, [isOpen, closeOnEscape]);
 
   if (!isOpen) return null;
 

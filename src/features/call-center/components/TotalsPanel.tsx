@@ -80,12 +80,33 @@ export function TotalsPanel({ claimIdOrRef, refreshKey }: Props) {
 
   const { subtotals, preTaxAmount, tax, total, deductible, totalDue } = preview;
 
+  // Hoist the tax regime into the header so the regime is visible at the
+  // top of the panel rather than only inside the per-component dl rows
+  // below. Both seeded rules are named 'default' version=1, so without
+  // this the footer text is identical between AU GST 10% and CA HST 13%
+  // even though the per-row tax lines below already differ. Tax follows
+  // the SHOP's location (the rule's taxBreakdown — Julie, 2026-06-10),
+  // so this label correctly describes the shop's regime regardless of
+  // where the customer lives. tax.components is empty only when the
+  // shop's rule carries no components (e.g. a US shop); the BE emits
+  // zero-amount components even when preTax=0, so the label is present
+  // from first render.
+  const taxLabel = tax.components.length > 0
+    ? tax.components.map((c) => `${c.name} ${c.rate}%`).join(' + ')
+    : null;
+
   return (
     <section className="rounded-lg bg-secondary p-6">
-      <div className="flex items-center justify-between">
+      {/* flex-wrap + gap so the long QC label ("GST 5% + QST 9.975%")
+          doesn't push the "Totals" h2 off-screen on narrow viewports
+          (parent is overflow-x-hidden so it would otherwise wrap awkwardly
+          rather than scrolling). text-right on the span keeps the
+          metadata column-aligned when it does wrap. */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-foreground">Totals</h2>
-        <span className="text-xs text-muted-foreground">
+        <span className="text-right text-xs text-muted-foreground">
           Rule v{preview.rule.version} — {preview.rule.name}
+          {taxLabel && ` · Tax: ${taxLabel}`}
         </span>
       </div>
 

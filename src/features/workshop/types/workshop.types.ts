@@ -49,6 +49,11 @@ export interface PartListLine {
   listPrice: number;
   shopPrice: number;
   carrierPrice: number;
+  /** Part.lineType discriminator (GLASS / ADHESIVE / MOULDING / HARDWARE /
+   *  CALIBRATION / OTHER). Sprint 3.10 — drives the calibration-required
+   *  banner in WorkshopJobDetailPage. Optional for forward-compat with
+   *  payloads that predate the BE mapper change. */
+  lineType?: string;
 }
 
 export interface LabourLine {
@@ -82,7 +87,16 @@ export interface WorkOrderDetail extends WorkOrderSummary {
   parts: PartListLine[];
   labour: LabourLine[];
   totalEstimate: number;
-  invoice: ShopInvoiceState;
+  /** Latest real invoice for the claim, or null when none has been
+   *  generated yet — the tab renders an explicit empty state instead of
+   *  zero-filled stub values. */
+  invoice: ShopInvoiceState | null;
+  /** Sprint 3.10 — server-computed calibration banner label
+   *  (e.g. "Static", "Dynamic", "Static & Dynamic (Double)", "Required") or
+   *  null when no calibration line exists. Single source of truth shared
+   *  with the Work Order PDF callout — the FE renders the string verbatim
+   *  rather than re-implementing the coercion rule. */
+  calibrationLabel?: string | null;
 }
 
 export interface WorkshopDashboardStats {

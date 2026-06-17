@@ -81,44 +81,56 @@ export function WorkshopPartsInvoiceTab({ detail }: WorkshopPartsInvoiceTabProps
       <section className="rounded-lg bg-secondary p-6">
         <h2 className="text-lg font-semibold text-foreground">Shop Invoice</h2>
 
-        <div className="mt-6 grid grid-cols-1 gap-y-6 gap-x-8 md:grid-cols-3">
-          <Field label="Invoice Number">{detail.invoice.invoiceNumber}</Field>
-          <Field label="Invoice Date">
-            {detail.invoice.invoiceDate ?? 'dd-mm-yyyy'}
-          </Field>
-          <Field label="Shop Amount">
-            {formatCurrency(detail.invoice.shopAmount)}
-          </Field>
+        {detail.invoice === null ? (
+          // No invoice generated for this claim yet. Rendering an explicit
+          // empty state instead of zero-filled fields — a wall of "$0.00"
+          // reads like a real (and alarming) zero-dollar invoice.
+          <p className="mt-4 text-sm text-muted-foreground">
+            No invoice has been generated for this claim yet. Invoice details
+            will appear here once the claim is invoiced.
+          </p>
+        ) : (
+          <>
+            <div className="mt-6 grid grid-cols-1 gap-y-6 gap-x-8 md:grid-cols-3">
+              <Field label="Invoice Number">{detail.invoice.invoiceNumber}</Field>
+              <Field label="Invoice Date">
+                {detail.invoice.invoiceDate?.slice(0, 10) ?? '—'}
+              </Field>
+              <Field label="Shop Amount">
+                {formatCurrency(detail.invoice.shopAmount)}
+              </Field>
 
-          <Field label="Pre-Tax Amount">
-            {formatCurrency(detail.invoice.preTaxAmount)}
-          </Field>
-          <Field label="Tax %">{detail.invoice.taxPercent}</Field>
-          <Field label="Tax Amount">
-            {formatCurrency(detail.invoice.taxAmount)}
-          </Field>
+              <Field label="Pre-Tax Amount">
+                {formatCurrency(detail.invoice.preTaxAmount)}
+              </Field>
+              <Field label="Tax %">{detail.invoice.taxPercent}</Field>
+              <Field label="Tax Amount">
+                {formatCurrency(detail.invoice.taxAmount)}
+              </Field>
 
-          <Field label="Shop Admin Fee">
-            {formatCurrency(detail.invoice.shopAdminFee)}
-          </Field>
-          <Field label="Shop Admin Tax">
-            {formatCurrency(detail.invoice.shopAdminTax)}
-          </Field>
-          <Field label="Deductible">
-            {formatCurrency(detail.invoice.deductible)}
-          </Field>
-        </div>
+              <Field label="Shop Admin Fee">
+                {formatCurrency(detail.invoice.shopAdminFee)}
+              </Field>
+              <Field label="Shop Admin Tax">
+                {formatCurrency(detail.invoice.shopAdminTax)}
+              </Field>
+              <Field label="Deductible">
+                {formatCurrency(detail.invoice.deductible)}
+              </Field>
+            </div>
 
-        <div className="mt-6 flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-1 flex-wrap gap-x-8 gap-y-4">
-            <Field label="Total Sum">
-              {formatCurrency(detail.invoice.totalSum)}
-            </Field>
-            <Field label="Variance">
-              {formatCurrency(detail.invoice.variance)}
-            </Field>
-          </div>
-        </div>
+            <div className="mt-6 flex flex-wrap items-end justify-between gap-4">
+              <div className="flex flex-1 flex-wrap gap-x-8 gap-y-4">
+                <Field label="Total Sum">
+                  {formatCurrency(detail.invoice.totalSum)}
+                </Field>
+                <Field label="Variance">
+                  {formatCurrency(detail.invoice.variance)}
+                </Field>
+              </div>
+            </div>
+          </>
+        )}
       </section>
     </div>
   );

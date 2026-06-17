@@ -59,6 +59,14 @@ export interface ClaimPart {
   carrierPrice: number;
   /** Optional NAGS cross-ref (e.g. 'FW04260GTNN'). Null for custom parts. */
   nagsPartId:   string | null;
+  /** Part.lineType discriminator (GLASS / ADHESIVE / MOULDING / HARDWARE /
+   *  CALIBRATION / OTHER). Sprint 3.10 — the BE always projects this on the
+   *  claim-detail wire shape; declared optional here for forward-compat
+   *  with payloads served from a pre-Sprint-3.10 cache. Today consumed only
+   *  by the workshop portal's calibration banner via WorkOrderDetail; the
+   *  CSR side declares the field so future CSR-side calibration UX can
+   *  read it without an `as any` escape hatch. */
+  lineType?:    string;
 }
 
 export interface LabourLine {

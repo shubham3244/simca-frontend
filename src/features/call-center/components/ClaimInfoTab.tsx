@@ -14,12 +14,17 @@ interface ClaimInfoTabProps {
   claim: ClaimDetail;
   onRequestMoreInfo?: () => void;
   onApproveRecommendations?: () => void;
+  /** True while the parent is mid-PATCH on the pendingCsrAudit flag —
+   *  the Approve Recommendations button shows its loading state and
+   *  disables clicks so the CSR can't fire the request twice. */
+  approving?: boolean;
 }
 
 export function ClaimInfoTab({
   claim,
   onRequestMoreInfo,
   onApproveRecommendations,
+  approving = false,
 }: ClaimInfoTabProps) {
   return (
     <div className="flex flex-col gap-6">
@@ -36,6 +41,7 @@ export function ClaimInfoTab({
         pendingAudit={claim.pendingCsrAudit}
         onRequestMoreInfo={onRequestMoreInfo}
         onApproveRecommendations={onApproveRecommendations}
+        approving={approving}
       />
     </div>
   );
@@ -243,11 +249,13 @@ function RecommendedPartsSection({
   pendingAudit,
   onRequestMoreInfo,
   onApproveRecommendations,
+  approving = false,
 }: {
   parts: ClaimDetail['recommendedParts'];
   pendingAudit: boolean;
   onRequestMoreInfo?: () => void;
   onApproveRecommendations?: () => void;
+  approving?: boolean;
 }) {
   return (
     <Section title="Recommended Parts — Pending CSR Audit">
@@ -287,7 +295,7 @@ function RecommendedPartsSection({
         ))}
       </div>
 
-      {pendingAudit && (
+      {pendingAudit && !approving && (
         <div
           role="alert"
           className="mt-4 flex items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
@@ -314,11 +322,15 @@ function RecommendedPartsSection({
       )}
 
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Button variant="outline" onClick={onRequestMoreInfo}>
+        {/* Disabled while the sibling Approve PATCH is in flight — firing
+            both actions concurrently would race on the same claim. */}
+        <Button variant="outline" onClick={onRequestMoreInfo} disabled={approving}>
           Request Additional Info
         </Button>
         <Button
           onClick={onApproveRecommendations}
+          isLoading={approving}
+          disabled={approving}
           className="bg-emerald-700 text-white hover:bg-emerald-800 focus-visible:ring-emerald-600"
           leftIcon={
             <svg

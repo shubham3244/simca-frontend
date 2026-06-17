@@ -1,5 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useForm, type UseFormRegister, type FieldErrors } from 'react-hook-form';
+import {
+  useForm,
+  type UseFormRegister,
+  type UseFormWatch,
+  type UseFormSetValue,
+  type FieldErrors,
+} from 'react-hook-form';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '../../../components/ui/Button';
@@ -21,6 +27,13 @@ import { customersApi } from '../api/customers.api';
 import { shopsApi, type ShopSummary } from '../api/shops.api';
 import { AbortClaimModal } from '../components/AbortClaimModal';
 import { ClaimLogsModal } from '../components/ClaimLogsModal';
+import { PendingCsrAuditBanner } from '../components/PendingCsrAuditBanner';
+import { GenerateInvoiceModal } from '../components/GenerateInvoiceModal';
+import { AddChargeModal, type ChargeKind } from '../components/AddChargeModal';
+import { AddCustomPartModal } from '../components/AddCustomPartModal';
+import { Combobox } from '../../../components/ui/Combobox';
+import { vehiclesApi, type VehicleLookupItem } from '../api/vehicles.api';
+import type { ApiErrorResponse } from '../../../types/api.types';
 import { CopyBlocksModal } from '../components/CopyBlocksModal';
 import { ExistingClientSearchModal } from '../components/ExistingClientSearchModal';
 import { SendWorkOrderModal } from '../components/SendWorkOrderModal';
@@ -43,16 +56,6 @@ type LineItemCategory =
   | 'LABOUR'        // AU only
   | 'REBATE';       // AU only
 
-interface PartsLineItem {
-  id:            string;
-  category:      LineItemCategory;
-  partNumber:    string;
-  description:   string;
-  taxable:       boolean;
-  listPrice:     number;
-  shopPrice:     number;
-  carrierPrice:  number;
-}
 
 type TabValue = 'info' | 'parts';
 type ClaimSource = 'CSR' | 'CUSTOMER' | 'WORKSHOP' | 'API';
@@ -458,10 +461,6 @@ export function NewClaimPage() {
     }
   };
 
-  const placeholderAction = (label: string) => () => {
-    window.alert(`${label} — coming soon (needs backend integration).`);
-  };
-
   return (
     <div className="flex flex-col gap-6 pb-24">
       {/* Back link */}
@@ -495,6 +494,25 @@ export function NewClaimPage() {
           )}
         </div>
       </header>
+
+      {/* Sprint 2 — Audit Control. When the workshop submitted a part
+          selection for review, the claim carries pendingCsrAudit=true and
+          the CSR approves it from here (the live claim edit surface —
+          ClaimDetailsPage is no longer routed). Approval clears the
+          workshop portal's amber alert and writes claim.csr_audit_approved
+          to the audit timeline. */}
+      {isSaved && (
+        <PendingCsrAuditBanner
+          controlNo={savedClaim!.controlNo}
+          pendingCsrAudit={savedClaim!.pendingCsrAudit}
+          onApproved={() => {
+            void claimsApi.findOne(savedClaim!.controlNo).then(setSavedClaim).catch(() => {
+              // Refresh is cosmetic — the PATCH already succeeded. The
+              // banner hides on next successful load.
+            });
+          }}
+        />
+      )}
 
       {/* Action bar */}
       <div className="flex flex-wrap gap-2">
@@ -601,7 +619,12 @@ export function NewClaimPage() {
                 errors={errors}
                 customerCountry={watchedCountry as CountryCode | ''}
               />
-              <VehicleInformationSection register={register} errors={errors} />
+              <VehicleInformationSection
+                register={register}
+                errors={errors}
+                watch={watch}
+                setValue={setValue}
+              />
               <WorkOrderNotesSection
                 register={register}
                 errors={errors}
@@ -621,6 +644,7 @@ export function NewClaimPage() {
               vehicleMake={savedClaim?.vehicle.make ?? ''}
               vehicleModel={savedClaim?.vehicle.model ?? ''}
               vehicleBodyStyle={savedClaim?.vehicle.bodyStyle ?? ''}
+              deductible={savedClaim?.deductible ?? null}
               onItemsChanged={async () => {
                 if (savedClaim?.controlNo) {
                   const fresh = await claimsApi.findOne(savedClaim.controlNo);
@@ -942,7 +966,154 @@ function CustomerInformationSection({
   );
 }
 
-function VehicleInformationSection({ register, errors }: RegisterProps) {
+/**
+ * Vehicle Information — GB-style searchable comboboxes fed by the NAGS
+ * cascade (year → makes → models → body styles), plus a VIN fast-path that
+ * decodes via the external Sednove service and fills the whole cascade in
+ * one click.
+ *
+ * Free text remains allowed in every combobox (the claim stores plain
+ * strings, and edit-mode claims may carry values that pre-date the
+ * dropdowns) — but selecting from the list captures the catalog id, which
+ * keys the next cascade level and guarantees the parts lookup later
+ * resolves exactly instead of fuzzy-matching.
+ */
+function VehicleInformationSection({
+  register,
+  errors,
+  watch,
+  setValue,
+}: RegisterProps & {
+  watch:    UseFormWatch<NewClaimFormValues>;
+  setValue: UseFormSetValue<NewClaimFormValues>;
+}) {
+  const yearText  = watch('vehicleYear');
+  const makeText  = watch('vehicleMake');
+  const modelText = watch('vehicleModel');
+  const bodyText  = watch('vehicleBodyStyle');
+  const vinText   = watch('vehicleVin');
+
+  const year      = Number(yearText);
+  const yearValid =
+    Number.isInteger(year) && year >= 1900 && year <= new Date().getFullYear() + 1;
+
+  // Catalog ids captured on list-selection — they key the next cascade
+  // level. Typing free text clears them (we no longer know the id).
+  const [makeId,  setMakeId]  = useState<number | null>(null);
+  const [modelId, setModelId] = useState<number | null>(null);
+
+  const [makes,      setMakes]      = useState<VehicleLookupItem[]>([]);
+  const [models,     setModels]     = useState<VehicleLookupItem[]>([]);
+  const [bodyStyles, setBodyStyles] = useState<VehicleLookupItem[]>([]);
+  const [makesLoading,  setMakesLoading]  = useState(false);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [stylesLoading, setStylesLoading] = useState(false);
+  const [vinLoading,    setVinLoading]    = useState(false);
+
+  // Makes refresh whenever the year becomes valid / changes.
+  useEffect(() => {
+    if (!yearValid) {
+      setMakes([]);
+      return;
+    }
+    let aborted = false;
+    setMakesLoading(true);
+    vehiclesApi
+      .makes(year)
+      .then((rows) => { if (!aborted) setMakes(rows); })
+      .catch(() => { if (!aborted) setMakes([]); })
+      .finally(() => { if (!aborted) setMakesLoading(false); });
+    return () => { aborted = true; };
+  }, [year, yearValid]);
+
+  async function loadModels(forYear: number, forMakeId: number) {
+    setModelsLoading(true);
+    try {
+      setModels(await vehiclesApi.models(forYear, forMakeId));
+    } catch {
+      setModels([]);
+    } finally {
+      setModelsLoading(false);
+    }
+  }
+
+  async function loadBodyStyles(forYear: number, forModelId: number) {
+    setStylesLoading(true);
+    try {
+      setBodyStyles(await vehiclesApi.bodyStyles(forYear, forModelId));
+    } catch {
+      setBodyStyles([]);
+    } finally {
+      setStylesLoading(false);
+    }
+  }
+
+  async function handleVinLookup() {
+    const vin = (vinText ?? '').trim().toUpperCase();
+    if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) {
+      toast.error('Enter a valid 17-character VIN first');
+      return;
+    }
+    setVinLoading(true);
+    try {
+      const res = await vehiclesApi.vinLookup(vin);
+      if (res.matched) {
+        const m = res.matched;
+        const matchedYear = res.decoded?.year ?? year;
+        setValue('vehicleYear',      String(matchedYear), { shouldDirty: true });
+        setValue('vehicleMake',      m.makeName,          { shouldDirty: true });
+        setValue('vehicleModel',     m.modelName,         { shouldDirty: true });
+        setValue('vehicleBodyStyle', m.bodyStyleName,     { shouldDirty: true });
+        setMakeId(m.makeId);
+        setModelId(m.modelId);
+        // Populate the dependent lists so the dropdowns are ready if the
+        // CSR wants to tweak the match.
+        void loadModels(matchedYear, m.makeId);
+        void loadBodyStyles(matchedYear, m.modelId);
+        toast.success(
+          `VIN matched: ${matchedYear} ${m.makeName} ${m.modelName} — ${m.bodyStyleName}`,
+        );
+      } else if (res.suggestion) {
+        // Partial match — make + model resolved in NAGS, only the body
+        // style is ambiguous (trucks: decoded "Pickup" vs NAGS cab-style
+        // names). Lock in make/model WITH catalog ids and open the body
+        // style choice. One step better than a free-text fallback.
+        const s = res.suggestion;
+        const matchedYear = res.decoded?.year ?? year;
+        setValue('vehicleYear',  String(matchedYear), { shouldDirty: true });
+        setValue('vehicleMake',  s.makeName,          { shouldDirty: true });
+        setValue('vehicleModel', s.modelName,         { shouldDirty: true });
+        setValue('vehicleBodyStyle', '',              { shouldDirty: true });
+        setMakeId(s.makeId);
+        setModelId(s.modelId);
+        setBodyStyles(s.bodyStyles);
+        void loadModels(matchedYear, s.makeId);
+        toast.info(
+          `VIN matched ${matchedYear} ${s.makeName} ${s.modelName} — pick the body style from the list (${s.bodyStyles.length} options).`,
+          { duration: 8000 },
+        );
+      } else if (res.decoded) {
+        // Decoded but no NAGS match — fill what we know as free text and
+        // let the CSR finish via the cascade dropdowns.
+        setValue('vehicleYear', String(res.decoded.year), { shouldDirty: true });
+        setValue('vehicleMake',  res.decoded.make,        { shouldDirty: true });
+        setValue('vehicleModel', res.decoded.model,       { shouldDirty: true });
+        setMakeId(null);
+        setModelId(null);
+        toast.warning(
+          'VIN decoded but not matched in the NAGS catalog — pick the make/model/body style from the lists.',
+        );
+      } else {
+        toast.error('VIN decode returned no vehicle');
+      }
+    } catch (err) {
+      const apiErr = err as ApiErrorResponse | undefined;
+      toast.error(apiErr?.message ?? 'VIN lookup failed. Please try again.');
+    } finally {
+      setVinLoading(false);
+    }
+  }
+
   return (
     <Section title="Vehicle Information">
       <Input
@@ -961,27 +1132,80 @@ function VehicleInformationSection({ register, errors }: RegisterProps) {
           },
         })}
       />
-      <Input label="Make" placeholder="Toyota" {...register('vehicleMake')} />
-      <Input label="Model" placeholder="Camry" {...register('vehicleModel')} />
-      <Input
+      <Combobox
+        label="Make"
+        placeholder={yearValid ? 'Type to search makes…' : 'Enter a year first'}
+        value={makeText}
+        options={makes}
+        loading={makesLoading}
+        emptyHint={yearValid ? 'No makes for this year' : 'Enter a year first'}
+        onChange={(text) => {
+          setValue('vehicleMake', text, { shouldDirty: true });
+          // Free typing invalidates the captured ids + downstream lists.
+          setMakeId(null);
+          setModelId(null);
+          setModels([]);
+          setBodyStyles([]);
+        }}
+        onSelect={(opt) => {
+          setMakeId(Number(opt.id));
+          setModelId(null);
+          setBodyStyles([]);
+          if (yearValid) void loadModels(year, Number(opt.id));
+        }}
+      />
+      <Combobox
+        label="Model"
+        placeholder={makeId ? 'Type to search models…' : 'Select a make first'}
+        value={modelText}
+        options={models}
+        loading={modelsLoading}
+        emptyHint={makeId ? 'No models found' : 'Select a make from the list first'}
+        onChange={(text) => {
+          setValue('vehicleModel', text, { shouldDirty: true });
+          setModelId(null);
+          setBodyStyles([]);
+        }}
+        onSelect={(opt) => {
+          setModelId(Number(opt.id));
+          if (yearValid) void loadBodyStyles(year, Number(opt.id));
+        }}
+      />
+      <Combobox
         label="Body Style"
-        placeholder="Sedan"
-        {...register('vehicleBodyStyle')}
+        placeholder={modelId ? 'Type to search body styles…' : 'Select a model first'}
+        value={bodyText}
+        options={bodyStyles}
+        loading={stylesLoading}
+        emptyHint={modelId ? 'No body styles found' : 'Select a model from the list first'}
+        onChange={(text) => setValue('vehicleBodyStyle', text, { shouldDirty: true })}
       />
-      <Input
-        label="VIN"
-        placeholder="1HGBH41JXMN109186"
-        error={errors.vehicleVin?.message}
-        {...register('vehicleVin', {
-          // Real VINs are 17 chars and never use I / O / Q (to avoid
-          // confusion with 1 / 0). Strict regex catches typos that a
-          // length-only check would miss.
-          pattern: {
-            value: /^[A-HJ-NPR-Z0-9]{17}$/i,
-            message: 'VIN must be 17 characters, excluding I, O, Q',
-          },
-        })}
-      />
+      <div className="flex flex-col gap-1.5">
+        <Input
+          label="VIN"
+          placeholder="1HGBH41JXMN109186"
+          error={errors.vehicleVin?.message}
+          {...register('vehicleVin', {
+            // Real VINs are 17 chars and never use I / O / Q (to avoid
+            // confusion with 1 / 0). Strict regex catches typos that a
+            // length-only check would miss.
+            pattern: {
+              value: /^[A-HJ-NPR-Z0-9]{17}$/i,
+              message: 'VIN must be 17 characters, excluding I, O, Q',
+            },
+          })}
+        />
+        {/* GB-style VIN fast-path — decodes via the external service and
+            fills Year / Make / Model / Body Style in one click. */}
+        <button
+          type="button"
+          onClick={() => void handleVinLookup()}
+          disabled={vinLoading}
+          className="self-start text-sm font-medium text-blue-600 hover:underline disabled:opacity-50"
+        >
+          {vinLoading ? 'Looking up…' : 'Lookup VIN'}
+        </button>
+      </div>
       <Input
         label="License Plate Number"
         placeholder="ABC-1234"
@@ -1077,6 +1301,12 @@ const PlusIcon = (
   </svg>
 );
 
+/** "$280.00" / "-$100.00" — credit lines (buy back, rebate) carry negative
+ *  prices, and "$-100.00" reads wrong. */
+function money(n: number): string {
+  return n < 0 ? `-$${Math.abs(n).toFixed(2)}` : `$${n.toFixed(2)}`;
+}
+
 /**
  * Buttons always present in all countries.
  */
@@ -1105,6 +1335,8 @@ interface PartsAndInvoiceTabProps {
   vehicleMake:     string;
   vehicleModel:    string;
   vehicleBodyStyle: string;
+  /** Claim's deductible — the buy-back modal soft-warns when exceeded. */
+  deductible:      number | null;
   parts:           ReadonlyArray<{
     id:           string;
     partNumber:   string;
@@ -1128,13 +1360,22 @@ function PartsAndInvoiceTab({
   vehicleMake,
   vehicleModel,
   vehicleBodyStyle,
+  deductible,
   parts,
   onItemsChanged,
 }: PartsAndInvoiceTabProps) {
   const { code } = useCountry();
   const [nagsOpen,        setNagsOpen]        = useState(false);
   const [calibOpen,       setCalibOpen]       = useState(false);
-  const [wizardCtx,       setWizardCtx]       = useState<{ parentPartId: string; parentPartNumber: string; glassId: string } | null>(null);
+  const [invoiceOpen,     setInvoiceOpen]     = useState(false);
+  const [customOpen,      setCustomOpen]      = useState(false);
+  const [chargeKind,      setChargeKind]      = useState<ChargeKind | null>(null);
+  const [wizardCtx,       setWizardCtx]       = useState<{
+    parentPartId:      string;
+    parentPartNumber:  string;
+    glassId:           string;
+    parentDescription: string | null;
+  } | null>(null);
   const [removingId,      setRemovingId]      = useState<string | null>(null);
   const [refreshKey,      setRefreshKey]      = useState(0);
 
@@ -1162,14 +1403,19 @@ function PartsAndInvoiceTab({
     ? [...COMMON_ACTION_BUTTONS, ...AU_EXTRA_BUTTONS]
     : COMMON_ACTION_BUTTONS;
 
-  const handleAdd = (label: string, category: LineItemCategory) => {
+  const handleAdd = (_label: string, category: LineItemCategory) => {
     if (category === 'PART') {
       setNagsOpen(true);
     } else if (category === 'CALIBRATION') {
       setCalibOpen(true);
+    } else if (category === 'CUSTOM_PART') {
+      setCustomOpen(true);
+    } else if (category === 'DEDUCTIBLE_BUY_BACK') {
+      setChargeKind('BUY_BACK');
+    } else if (category === 'LABOUR') {
+      setChargeKind('LABOUR');
     } else {
-      // CUSTOM_PART / DEDUCTIBLE_BUY_BACK / LABOUR / REBATE — Sprint 4.
-      window.alert(`"${label}" — coming in Sprint 4.`);
+      setChargeKind('REBATE');
     }
   };
 
@@ -1194,7 +1440,22 @@ function PartsAndInvoiceTab({
       {/* Country-aware action button bar */}
       <div className="flex flex-wrap gap-2">
         {actionButtons.map(({ label, category }) => {
-          const disabled = !canAddParts && (category === 'PART' || category === 'CALIBRATION');
+          // NAGS + calibration need the vehicle resolved (catalog lookup /
+          // rule pricing). Custom parts and charges (buy back / labour /
+          // rebate) only need a saved claim to attach the line to — no
+          // vehicle gating.
+          const needsClaimOnly =
+            category === 'CUSTOM_PART' ||
+            category === 'DEDUCTIBLE_BUY_BACK' ||
+            category === 'LABOUR' ||
+            category === 'REBATE';
+          const disabled =
+            (!canAddParts && (category === 'PART' || category === 'CALIBRATION')) ||
+            (needsClaimOnly && !claimIdOrRef);
+          const reason =
+            needsClaimOnly && !claimIdOrRef
+              ? 'Save the claim before adding parts'
+              : gateReason;
           return (
             <Button
               key={category}
@@ -1202,7 +1463,7 @@ function PartsAndInvoiceTab({
               size="sm"
               leftIcon={PlusIcon}
               disabled={disabled || undefined}
-              title={disabled ? gateReason : undefined}
+              title={disabled ? reason : undefined}
               onClick={() => handleAdd(label, category)}
             >
               {label}
@@ -1240,9 +1501,9 @@ function PartsAndInvoiceTab({
                     <td className="py-4 pr-4 text-foreground">{item.partNumber || '—'}</td>
                     <td className="py-4 pr-4 text-foreground">{item.description}</td>
                     <td className="py-4 pr-4 text-foreground">{item.taxable ? 'Yes' : 'No'}</td>
-                    <td className="py-4 pr-4 text-foreground">${item.listPrice.toFixed(2)}</td>
-                    <td className="py-4 pr-4 text-foreground">${item.shopPrice.toFixed(2)}</td>
-                    <td className="py-4 pr-4 text-foreground">${item.carrierPrice.toFixed(2)}</td>
+                    <td className="py-4 pr-4 text-foreground">{money(item.listPrice)}</td>
+                    <td className="py-4 pr-4 text-foreground">{money(item.shopPrice)}</td>
+                    <td className="py-4 pr-4 text-foreground">{money(item.carrierPrice)}</td>
                     <td className="py-4 pr-4">
                       <button
                         type="button"
@@ -1268,16 +1529,26 @@ function PartsAndInvoiceTab({
             isOpen={nagsOpen}
             onClose={() => setNagsOpen(false)}
             claimIdOrRef={claimIdOrRef}
+            vehicleLabel={[vehicleYear, vehicleMake, vehicleModel].filter(Boolean).join(' ') || undefined}
+            country={code}
+            onRepairAdded={refresh}
             onPartAdded={async (parent) => {
               await refresh();
               // Skip the wizard for rows without a NAGS glass id (rare —
-              // typically only when the catalog row was malformed). The
-              // CSR can still add accessories via Add Custom Part later.
-              if (parent.nagsGlassId == null) return;
+              // typically only when the catalog row was malformed). Tell the
+              // CSR why no accessory step appeared so the modal doesn't feel
+              // broken; they can still add mouldings/adhesive via Add Custom Part.
+              if (parent.nagsGlassId == null) {
+                toast.info(
+                  'Part added. Accessory options aren’t available for this catalog row — add mouldings/adhesive via Add Custom Part if needed.',
+                );
+                return;
+              }
               setWizardCtx({
-                parentPartId:     parent.id,
-                parentPartNumber: parent.partNumber,
-                glassId:          parent.nagsGlassId,
+                parentPartId:      parent.id,
+                parentPartNumber:  parent.partNumber,
+                glassId:           parent.nagsGlassId,
+                parentDescription: parent.description,
               });
             }}
           />
@@ -1287,6 +1558,31 @@ function PartsAndInvoiceTab({
             claimIdOrRef={claimIdOrRef}
             onComplete={refresh}
           />
+          <GenerateInvoiceModal
+            isOpen={invoiceOpen}
+            onClose={() => setInvoiceOpen(false)}
+            claimIdOrRef={claimIdOrRef}
+            // refresh() re-fetches the claim (status flips to INVOICED
+            // server-side — the header badge updates) and bumps the
+            // TotalsPanel refreshKey.
+            onGenerated={() => void refresh()}
+          />
+          <AddCustomPartModal
+            isOpen={customOpen}
+            onClose={() => setCustomOpen(false)}
+            claimIdOrRef={claimIdOrRef}
+            onComplete={refresh}
+          />
+          {chargeKind && (
+            <AddChargeModal
+              isOpen={true}
+              onClose={() => setChargeKind(null)}
+              claimIdOrRef={claimIdOrRef}
+              kind={chargeKind}
+              deductible={deductible}
+              onComplete={refresh}
+            />
+          )}
           {wizardCtx && (
             <AccessoryWizard
               isOpen={true}
@@ -1295,6 +1591,7 @@ function PartsAndInvoiceTab({
               parentPartId={wizardCtx.parentPartId}
               parentPartNumber={wizardCtx.parentPartNumber}
               glassId={wizardCtx.glassId}
+              parentDescription={wizardCtx.parentDescription}
               onComplete={refresh}
             />
           )}
@@ -1303,6 +1600,32 @@ function PartsAndInvoiceTab({
 
       {/* Live totals — re-fetches pricing-preview on every mutation. */}
       <TotalsPanel claimIdOrRef={claimIdOrRef} refreshKey={refreshKey} />
+
+      {/* Sprint 3 — invoice generation. One invoice per claim; the BE
+          recalculates on re-generate. Gated on having at least one line —
+          an empty invoice is never useful and would just flip the claim
+          to INVOICED with $0 totals. */}
+      <div className="flex justify-end">
+        <Button
+          onClick={() => setInvoiceOpen(true)}
+          disabled={!claimIdOrRef || parts.length === 0}
+          title={
+            !claimIdOrRef
+              ? 'Save the claim before generating an invoice'
+              : parts.length === 0
+                ? 'Add at least one part before generating an invoice'
+                : undefined
+          }
+          leftIcon={
+            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" />
+              <path d="M16 8H8M16 12H8M13 16H8" />
+            </svg>
+          }
+        >
+          Generate Invoice
+        </Button>
+      </div>
     </div>
   );
 }

@@ -25,6 +25,7 @@ export const mockClaimDetail: ClaimDetail = {
     city: 'Toronto',
     provinceState: 'ON',
     postalCode: 'M5H 2N2',
+    country: 'CA',
     email: 'john.smith@example.com',
     phone: '(555) 123-4567',
   },
@@ -71,20 +72,26 @@ export const mockClaimDetail: ClaimDetail = {
 
   parts: [
     {
+      id: 'mock-part-1',
       partNumber: 'WS-2023-TY-CR',
       description: 'NAGS Windshield - Front',
+      quantity: 1,
       taxable: true,
       listPrice: 400.0,
       shopPrice: 350.0,
       carrierPrice: 320.0,
+      nagsPartId: null,
     },
     {
+      id: 'mock-part-2',
       partNumber: 'ADH-001',
       description: 'Adhesive Kit Pro',
+      quantity: 1,
       taxable: true,
       listPrice: 50.0,
       shopPrice: 45.0,
       carrierPrice: 40.0,
+      nagsPartId: null,
     },
   ],
 

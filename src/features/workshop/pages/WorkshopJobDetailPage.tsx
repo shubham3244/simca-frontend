@@ -180,6 +180,15 @@ export function WorkshopJobDetailPage() {
     // TODO: wire to chat once chat API exists (Phase B.6).
   };
 
+  // Sprint 3.10 — calibration-required banner. The label is computed
+  // SERVER-SIDE (work-orders.mappers.ts calls the calibrationLabel() helper
+  // shared with the Work Order PDF callout) and projected onto
+  // WorkOrderDetail.calibrationLabel. This eliminates the BE/FE coercion
+  // drift the adversarial review flagged — there's exactly one place the
+  // CAL-DOUBLE / (STATIC+DYNAMIC)/STATIC/DYNAMIC priority ladder lives,
+  // and the FE just renders the resolved string.
+  const calibrationLabel: string | null = detail.calibrationLabel ?? null;
+
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -203,6 +212,43 @@ export function WorkshopJobDetailPage() {
           Back to Work Orders
         </Link>
       </div>
+
+      {calibrationLabel && (
+        // role="status" (aria-live=polite) rather than "alert" because the
+        // banner reflects persistent page state (parts list contents), not a
+        // transient announcement — screen readers should not interrupt the
+        // user on every page mount. Visual recipe (border-amber-300 /
+        // bg-amber-50 / text-amber-900 + the AlertTriangle SVG path and
+        // size-4) matches the pendingCsrAudit alert in WorkshopClaimInfoTab
+        // verbatim for portal-wide consistency.
+        <div
+          role="status"
+          className="flex items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        >
+          <svg
+            className="mt-0.5 size-4 shrink-0 text-amber-600"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+          <div>
+            <p className="font-semibold">
+              Calibration Required: {calibrationLabel}
+            </p>
+            <p className="mt-0.5 text-amber-800">
+              PROOF OF SUCCESSFUL CALIBRATION REQUIRED WITH FINAL INVOICE.
+            </p>
+          </div>
+        </div>
+      )}
 
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
