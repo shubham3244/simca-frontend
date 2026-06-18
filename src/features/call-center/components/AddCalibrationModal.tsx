@@ -36,17 +36,18 @@ type CalibrationRule = { static: number; dynamic: number; double: number };
  * Double $450) bills correctly. Once the CSR edits the price field,
  * subsequent type changes stop overriding (`priceTouched` ref).
  *
- * Default is "Default" (CAL-DEFAULT): per Akash (2026-06-10) the CSR
- * doesn't have the technician knowledge to pick static/dynamic/double —
- * that comes from the workshop's calibration report. Default bills the
- * Dynamic rate until the report confirms the type; specific types show a
- * report-required hint.
+ * Default is "No Calibration" (CAL-NONE): opening this modal doesn't
+ * presume a calibration is needed — the CSR actively picks a type only
+ * when one applies. CAL-DEFAULT is still selectable: the CSR can't pick
+ * static/dynamic/double (that comes from the workshop's calibration
+ * report), so "Default" bills the Dynamic rate until the report confirms
+ * the type; specific types show a report-required hint.
  *
  * Calibration lands in the Labor bucket on the invoice (confirmed by the
  * §10 fixture's $500 → Labor 714.50 jump).
  */
 export function AddCalibrationModal({ isOpen, onClose, claimIdOrRef, onComplete }: Props) {
-  const [type,             setType]             = useState<typeof CALIBRATION_TYPES[number]>(CALIBRATION_TYPES[2]);
+  const [type,             setType]             = useState<typeof CALIBRATION_TYPES[number]>(CALIBRATION_TYPES[4]); // CAL-NONE
   const [price,            setPrice]            = useState<number>(0);
   const [taxableShop,      setTaxableShop]      = useState(true);
   const [taxableCarrier,   setTaxableCarrier]   = useState(true);
@@ -58,7 +59,7 @@ export function AddCalibrationModal({ isOpen, onClose, claimIdOrRef, onComplete 
   // Reset every open + fetch the LIVE rule.calibration from pricing-preview.
   useEffect(() => {
     if (!isOpen) return;
-    setType(CALIBRATION_TYPES[0]);
+    setType(CALIBRATION_TYPES[4]); // CAL-NONE — don't presume a calibration is needed
     setPrice(0);
     setTaxableShop(true);
     setTaxableCarrier(true);

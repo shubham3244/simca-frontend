@@ -3,7 +3,6 @@ import { toast } from 'sonner';
 import { Modal } from '../../../components/ui/Modal';
 import { Stepper, type StepDefinition } from '../../../components/ui/Stepper';
 import { Button } from '../../../components/ui/Button';
-import { Checkbox } from '../../../components/ui/Checkbox';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import {
@@ -482,9 +481,28 @@ export function AccessoryWizard({
                 const sel = selected[k];
                 const checked = Boolean(sel);
                 return (
-                  <tr key={k} className="border-b border-border/60 last:border-b-0">
+                  <tr
+                    key={k}
+                    role="checkbox"
+                    aria-checked={checked}
+                    tabIndex={0}
+                    onClick={() => toggle(row)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(row); }
+                    }}
+                    className={`cursor-pointer border-b border-border/60 outline-none transition last:border-b-0 ${checked ? 'bg-primary/10' : 'hover:bg-secondary/40'}`}
+                  >
                     <td className="px-3 py-3">
-                      <Checkbox checked={checked} onChange={() => toggle(row)} />
+                      <span
+                        aria-hidden="true"
+                        className={`flex size-4 items-center justify-center rounded border transition ${checked ? 'border-primary bg-primary text-white' : 'border-muted-foreground/40'}`}
+                      >
+                        {checked && (
+                          <svg className="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <polyline points="20 6 9 17 4 12" />
+                          </svg>
+                        )}
+                      </span>
                     </td>
                     <td className="px-3 py-3 font-mono text-xs whitespace-nowrap">
                       {row.nagsHwId ?? '—'}
@@ -504,7 +522,7 @@ export function AccessoryWizard({
                     </td>
                     <td className="px-3 py-3 text-muted-foreground">{row.manufacturer ?? '—'}</td>
                     <td className="px-3 py-3 text-muted-foreground">{row.callout ?? '—'}</td>
-                    <td className="px-3 py-3 text-right">
+                    <td className="px-3 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                       {kind === 'ADHESIVE' ? (
                         // Adhesive: Quantity for Job IS the kit-size bucket key
                         // into rule.kitFlatByHours. Select to enforce valid keys.
@@ -531,7 +549,7 @@ export function AccessoryWizard({
                         />
                       )}
                     </td>
-                    <td className="px-3 py-3 text-right">
+                    <td className="px-3 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                       {kind === 'ADHESIVE' ? (
                         // Read-only — BE applies rule.kitFlatByHours[qty] on Add.
                         <span className="font-mono text-sm">

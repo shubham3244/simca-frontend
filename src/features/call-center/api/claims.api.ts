@@ -657,6 +657,8 @@ export interface PricingPreviewSubtotals {
   hardware:    number;
   calibration: number;
   labour:      number;
+  repair:      number;
+  credit:      number;
   materials:   number;
   labor:       number;
 }

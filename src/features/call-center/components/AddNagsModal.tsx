@@ -311,8 +311,13 @@ export function AddNagsModal({
 
   async function handleAddOem(row: OemPartRow) {
     const key = row.oemGlassId ?? '';
-    const price = parseFloat(oemPrices[key] ?? '');
-    if (!row.oemGlassId || !Number.isFinite(price) || price <= 0) {
+    // Server-priced OEM rows (NAGS has a PRC) pre-fill the shop input from
+    // row.shopPrice; use that unless the CSR typed an override. Unpriced rows
+    // (NAGS carries no OEM dealer price) require manual entry.
+    const typed = oemPrices[key];
+    const shopPrice =
+      typed != null && typed.trim() !== '' ? parseFloat(typed) : (row.shopPrice ?? NaN);
+    if (!row.oemGlassId || !Number.isFinite(shopPrice) || shopPrice <= 0) {
       toast.error('Enter a shop price for this OEM glass');
       return;
     }
@@ -326,11 +331,12 @@ export function AddNagsModal({
         lineType:      'GLASS',
         glassCategory: row.glassCategory,
         prefixCd:      row.prefixCd ?? undefined,
-        // OEM catalog has no list price — the CSR-entered price is the shop
-        // price (carrier = shop in v1, no spread yet).
-        listPrice:     0,
-        shopPrice:     price,
-        carrierPrice:  price,
+        // Preserve the NAGS OEM list price when present ($0 only for unpriced
+        // rows the CSR keyed by hand); carrier == shop in v1 and tracks any
+        // CSR override of the shop price.
+        listPrice:     row.listPrice ?? 0,
+        shopPrice,
+        carrierPrice:  shopPrice,
         labourHours:   row.labourHours ?? undefined,
       });
       const parent = updated.parts.find((p) => p.partNumber === row.partNumber);
@@ -504,24 +510,25 @@ export function AddNagsModal({
                         <th className="px-3 py-2 font-semibold">Glass type</th>
                         <th className="px-3 py-2 font-semibold">Color</th>
                         <th className="px-3 py-2 font-semibold">OEM Cross</th>
-                        <th className="px-3 py-2 text-right font-semibold">List</th>
-                        <th className="px-3 py-2 text-right font-semibold">Shop</th>
-                        <th className="px-3 py-2 text-right font-semibold">Labor</th>
-                        <th className="px-3 py-2 text-right font-semibold">Action</th>
+                        <th className="px-3 py-2 font-semibold">List</th>
+                        <th className="px-3 py-2 font-semibold">Shop</th>
+                        <th className="px-3 py-2 font-semibold">Insurer</th>
+                        <th className="px-3 py-2 font-semibold">Labor</th>
+                        <th className="px-3 py-2 font-semibold">Action</th>
                       </tr>
                     </thead>
                     <tbody>
                       {loading && (
-                        <tr><td colSpan={8} className="px-3 py-8 text-center text-muted-foreground">Loading NAGS parts…</td></tr>
+                        <tr><td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">Loading NAGS parts…</td></tr>
                       )}
                       {!loading && error && (
-                        <tr><td colSpan={8} className="px-3 py-8 text-center">
+                        <tr><td colSpan={9} className="px-3 py-8 text-center">
                           <p className="text-destructive">{error}</p>
                           <button type="button" onClick={() => setRetryNonce((n) => n + 1)} className="mt-2 text-sm font-medium text-blue-600 hover:underline">Retry</button>
                         </td></tr>
                       )}
                       {!loading && !error && filtered.length === 0 && (
-                        <tr><td colSpan={8} className="px-3 py-8 text-center text-muted-foreground">
+                        <tr><td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">
                           {rows.length > 0 ? 'No parts match your search.' : 'No parts listed for this category on this vehicle.'}
                         </td></tr>
                       )}
@@ -534,10 +541,11 @@ export function AddNagsModal({
                           </td>
                           <td className="px-3 py-3 text-muted-foreground">{r.glassColor ?? '—'}</td>
                           <td className="px-3 py-3 font-mono text-xs text-muted-foreground">{r.oemCross ?? '—'}</td>
-                          <td className="px-3 py-3 text-right text-muted-foreground">{money(r.listPrice, cur)}</td>
-                          <td className="px-3 py-3 text-right font-semibold">{money(r.shopPrice, cur)}</td>
-                          <td className="px-3 py-3 text-right">{r.labourHours ?? '—'}</td>
-                          <td className="px-3 py-3 text-right">
+                          <td className="px-3 py-3 text-muted-foreground">{money(r.listPrice, cur)}</td>
+                          <td className="px-3 py-3 font-semibold">{money(r.shopPrice, cur)}</td>
+                          <td className="px-3 py-3 text-muted-foreground">{money(r.carrierPrice, cur)}</td>
+                          <td className="px-3 py-3">{r.labourHours ?? '—'}</td>
+                          <td className="px-3 py-3">
                             <Button size="sm" isLoading={addingKey === `nags-${r.nagsGlassId}`} disabled={addingKey !== null} onClick={() => handleAddGlass(r)}>Add</Button>
                           </td>
                         </tr>
@@ -552,23 +560,25 @@ export function AddNagsModal({
                         <th className="px-3 py-2 font-semibold">Manufacturer</th>
                         <th className="px-3 py-2 font-semibold">Glass type</th>
                         <th className="px-3 py-2 font-semibold">Color</th>
-                        <th className="px-3 py-2 text-right font-semibold">Shop price</th>
-                        <th className="px-3 py-2 text-right font-semibold">Labor</th>
-                        <th className="px-3 py-2 text-right font-semibold">Action</th>
+                        <th className="px-3 py-2 font-semibold">List price</th>
+                        <th className="px-3 py-2 font-semibold">Shop price</th>
+                        <th className="px-3 py-2 font-semibold">Insurer price</th>
+                        <th className="px-3 py-2 font-semibold">Labor</th>
+                        <th className="px-3 py-2 font-semibold">Action</th>
                       </tr>
                     </thead>
                     <tbody>
                       {loading && (
-                        <tr><td colSpan={7} className="px-3 py-8 text-center text-muted-foreground">Loading OEM parts…</td></tr>
+                        <tr><td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">Loading OEM parts…</td></tr>
                       )}
                       {!loading && error && (
-                        <tr><td colSpan={7} className="px-3 py-8 text-center">
+                        <tr><td colSpan={9} className="px-3 py-8 text-center">
                           <p className="text-destructive">{error}</p>
                           <button type="button" onClick={() => setRetryNonce((n) => n + 1)} className="mt-2 text-sm font-medium text-blue-600 hover:underline">Retry</button>
                         </td></tr>
                       )}
                       {!loading && !error && filteredOem.length === 0 && (
-                        <tr><td colSpan={7} className="px-3 py-8 text-center text-muted-foreground">
+                        <tr><td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">
                           {oemRows.length > 0 ? 'No OEM parts match your search.' : 'No OEM glass listed for this category on this vehicle.'}
                         </td></tr>
                       )}
@@ -583,8 +593,9 @@ export function AddNagsModal({
                               <GlassCategoryPill category={r.glassCategory} />
                             </td>
                             <td className="px-3 py-3 text-muted-foreground">{r.glassColor ?? '—'}</td>
-                            <td className="px-3 py-3 text-right">
-                              <div className="flex items-center justify-end gap-1">
+                            <td className="px-3 py-3 text-muted-foreground">{money(r.listPrice, cur)}</td>
+                            <td className="px-3 py-3">
+                              <div className="flex items-center justify-start gap-1">
                                 <span className="text-xs text-muted-foreground">{cur}</span>
                                 <input
                                   type="text"
@@ -596,8 +607,9 @@ export function AddNagsModal({
                                 />
                               </div>
                             </td>
-                            <td className="px-3 py-3 text-right">{r.labourHours ?? '—'}</td>
-                            <td className="px-3 py-3 text-right">
+                            <td className="px-3 py-3 text-muted-foreground">{money(r.carrierPrice, cur)}</td>
+                            <td className="px-3 py-3">{r.labourHours ?? '—'}</td>
+                            <td className="px-3 py-3">
                               <Button size="sm" isLoading={addingKey === `oem-${r.oemGlassId}`} disabled={addingKey !== null} onClick={() => handleAddOem(r)}>Add</Button>
                             </td>
                           </tr>

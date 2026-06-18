@@ -129,6 +129,9 @@ export function TotalsPanel({ claimIdOrRef, refreshKey }: Props) {
         <dt className="text-muted-foreground">Calibration</dt>
         <dd className="text-right text-foreground">{$(subtotals.calibration)}</dd>
 
+        <dt className="text-muted-foreground">Repair</dt>
+        <dd className="text-right text-foreground">{$(subtotals.repair)}</dd>
+
         <dt className="mt-2 col-span-2 border-t border-border" />
 
         <dt className="font-semibold text-foreground">Materials</dt>
@@ -136,6 +139,13 @@ export function TotalsPanel({ claimIdOrRef, refreshKey }: Props) {
 
         <dt className="font-semibold text-foreground">Labor</dt>
         <dd className="text-right font-semibold text-foreground">{$(subtotals.labor)}</dd>
+
+        {subtotals.credit !== 0 && (
+          <span className="contents">
+            <dt className="font-semibold text-foreground">Adjustments</dt>
+            <dd className="text-right font-semibold text-foreground">{$(subtotals.credit)}</dd>
+          </span>
+        )}
 
         <dt className="font-semibold text-foreground">Subtotal</dt>
         <dd className="text-right font-semibold text-foreground">{$(preTaxAmount)}</dd>
