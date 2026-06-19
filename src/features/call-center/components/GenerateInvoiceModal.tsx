@@ -53,6 +53,10 @@ export function GenerateInvoiceModal({
   /** "HST 13%" / "GST 5% + QST 9.975%" — fetched from pricing-preview so
    *  the CSR sees the auto-resolved tax before generating. */
   const [autoTaxLabel,  setAutoTaxLabel]  = useState<string | null>(null);
+  /** Rule-resolved admin fee from pricing-preview, shown read-only so the CSR
+   *  knows what the empty-form default (leaving the field at 0) will apply. */
+  const [autoAdminFee,     setAutoAdminFee]     = useState<number | null>(null);
+  const [autoAdminFeeKind, setAutoAdminFeeKind] = useState<'REPLACE' | 'REPAIR' | 'NONE'>('NONE');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -61,6 +65,8 @@ export function GenerateInvoiceModal({
     setDeductible('');
     setTaxOverride('');
     setAutoTaxLabel(null);
+    setAutoAdminFee(null);
+    setAutoAdminFeeKind('NONE');
     let aborted = false;
     claimsApi.getPricingPreview(claimIdOrRef).then((preview) => {
       if (aborted) return;
@@ -68,6 +74,8 @@ export function GenerateInvoiceModal({
         .map((c) => `${c.name} ${c.rate}%`)
         .join(' + ');
       setAutoTaxLabel(label || null);
+      setAutoAdminFee(preview.adminFee ?? 0);
+      setAutoAdminFeeKind(preview.adminFeeKind ?? 'NONE');
     }).catch(() => {
       // Preview unavailable — the BE still auto-resolves on generate; the
       // modal just can't display the rate up front.
@@ -130,14 +138,24 @@ export function GenerateInvoiceModal({
           onChange={(e) => setInvoiceDate(e.target.value)}
         />
 
-        <Input
-          label="Shop Admin Fee"
-          type="number"
-          step="0.01"
-          min="0"
-          value={shopAdminFee}
-          onChange={(e) => setShopAdminFee(e.target.value)}
-        />
+        <div>
+          <Input
+            label="Shop Admin Fee"
+            type="number"
+            step="0.01"
+            min="0"
+            placeholder={autoAdminFee && autoAdminFee > 0 ? `Auto: $${autoAdminFee.toFixed(2)}` : undefined}
+            value={shopAdminFee}
+            onChange={(e) => setShopAdminFee(e.target.value)}
+          />
+          <p className="mt-1 text-xs text-muted-foreground">
+            {Number(shopAdminFee) > 0
+              ? "Manual override — replaces the rule's admin fee."
+              : autoAdminFee && autoAdminFee > 0
+                ? `The rule applies a $${autoAdminFee.toFixed(2)} admin fee${autoAdminFeeKind === 'REPAIR' ? ' (repair)' : ''} automatically. Enter a value only to override it.`
+                : 'No admin fee from the rule. Enter one to add it.'}
+          </p>
+        </div>
 
         <Input
           label="Deductible Override"

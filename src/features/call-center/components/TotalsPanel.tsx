@@ -78,7 +78,7 @@ export function TotalsPanel({ claimIdOrRef, refreshKey }: Props) {
 
   if (!preview) return null;
 
-  const { subtotals, preTaxAmount, tax, total, deductible, totalDue } = preview;
+  const { subtotals, preTaxAmount, adminFee, adminFeeKind, tax, total, deductible, totalDue } = preview;
 
   // Hoist the tax regime into the header so the regime is visible at the
   // top of the panel rather than only inside the per-component dl rows
@@ -144,6 +144,15 @@ export function TotalsPanel({ claimIdOrRef, refreshKey }: Props) {
           <span className="contents">
             <dt className="font-semibold text-foreground">Adjustments</dt>
             <dd className="text-right font-semibold text-foreground">{$(subtotals.credit)}</dd>
+          </span>
+        )}
+
+        {adminFee > 0 && (
+          <span className="contents">
+            <dt className="font-semibold text-foreground">
+              Admin fee{adminFeeKind === 'REPAIR' ? ' (repair)' : ''}
+            </dt>
+            <dd className="text-right font-semibold text-foreground">{$(adminFee)}</dd>
           </span>
         )}
 

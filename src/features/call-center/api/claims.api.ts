@@ -688,6 +688,11 @@ export interface PricingPreview {
   labour:       PricingPreviewLabour[];
   subtotals:    PricingPreviewSubtotals;
   preTaxAmount: number;
+  /** Claim-level admin fee resolved from the pricing rule. Already folded INTO
+   *  preTaxAmount (so the buckets + this = Subtotal). 0 when the rule has none.
+   *  Surfaced so the UI can label it instead of hiding it inside the subtotal. */
+  adminFee:     number;
+  adminFeeKind: 'REPLACE' | 'REPAIR' | 'NONE';
   tax:          { components: ComputedTaxComponent[]; total: number };
   total:        number;
   deductible:   number;
