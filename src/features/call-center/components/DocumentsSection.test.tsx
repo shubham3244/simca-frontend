@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -216,6 +217,28 @@ describe('DocumentsSection', () => {
     await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/photos must be an image/i)));
     expect(mockUpload).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /pick type to save/i })).toBeInTheDocument();
+  });
+
+  it('completes an upload under React StrictMode (mountedRef reset on remount, not stuck "Uploading")', async () => {
+    const user = userEvent.setup();
+    const saved: ClaimDocument = {
+      id: 's1', name: 'inv.pdf', kind: 'INVOICE_ANNEXURE',
+      mimeType: 'application/pdf', sizeBytes: 1, uploadedAt: '2026-06-22T09:00:00.000Z', uploadedBy: null,
+    };
+    mockUpload.mockResolvedValueOnce(saved);
+    render(
+      <StrictMode>
+        <ConfirmProvider>
+          <DocumentsSection claimIdOrRef="WC-S" isClaimSaved={true} parts={[GLASS]} />
+        </ConfirmProvider>
+      </StrictMode>,
+    );
+    await waitFor(() => expect(mockList).toHaveBeenCalledWith('WC-S'));
+    await user.click(screen.getByRole('button', { name: /invoice \/ annexure/i }));
+    await user.upload(screen.getByLabelText('Upload claim document'), new File(['x'], 'inv.pdf', { type: 'application/pdf' }));
+    // Before the fix, StrictMode's mount→unmount→remount left mountedRef false,
+    // so the success handler bailed and the row stayed stuck "Uploading…".
+    await waitFor(() => expect(screen.queryByText(/Uploading/)).not.toBeInTheDocument());
   });
 
   it('removes a deleted file immediately (optimistic) — does not wait on the list refresh', async () => {

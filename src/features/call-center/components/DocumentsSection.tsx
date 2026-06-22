@@ -172,6 +172,11 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
   // mountedRef so a just-resolved upload's continuation can't fire a stray
   // toast/setState on the dead instance.
   useEffect(() => {
+    // Reset on every (re)mount. React Strict Mode (dev) mounts → unmounts →
+    // remounts; without this the cleanup below leaves mountedRef false forever,
+    // so the post-await upload/delete handlers bail and rows stay stuck
+    // "Uploading…" even though the request succeeded (201).
+    mountedRef.current = true;
     const aborters = abortersRef.current;
     return () => {
       mountedRef.current = false;
