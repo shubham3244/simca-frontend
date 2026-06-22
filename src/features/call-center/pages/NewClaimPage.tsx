@@ -99,7 +99,7 @@ interface NewClaimFormValues {
   internalNotes: string;
 }
 
-const CARRIERS = ['State Farm', 'Geico', 'Allstate', 'Progressive', 'Liberty Mutual'];
+const CARRIERS = ['State Farm', 'Geico', 'Allstate', 'Progressive', 'Liberty Mutual', 'BCAA Insurance'];
 const CAUSES = [
   'Road Debris',
   'Vandalism',

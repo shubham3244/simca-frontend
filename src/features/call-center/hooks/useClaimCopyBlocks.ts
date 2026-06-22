@@ -78,7 +78,7 @@ function boolToYesNo(b: boolean | null | undefined): 'YES' | 'NO' | '' {
 }
 
 /** Hard-coded carrier allowlist mirrored from NewClaimPage.tsx CARRIERS const. */
-const CARRIERS_ALLOWLIST = ['State Farm', 'Geico', 'Allstate', 'Progressive', 'Liberty Mutual'];
+const CARRIERS_ALLOWLIST = ['State Farm', 'Geico', 'Allstate', 'Progressive', 'Liberty Mutual', 'BCAA Insurance'];
 
 /**
  * Pure function: given a source ClaimDetail and the set of selected blocks,
