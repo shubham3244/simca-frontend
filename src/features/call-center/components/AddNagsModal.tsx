@@ -329,6 +329,9 @@ export function AddNagsModal({
         partNumber:    row.partNumber ?? undefined,
         description:   row.description ?? undefined,
         lineType:      'GLASS',
+        // Flags this as OEM so the backend prices it from the rule's OEM bucket
+        // (NAGS list / list±5% per carrier) instead of the aftermarket discounts.
+        isOem:         true,
         glassCategory: row.glassCategory,
         prefixCd:      row.prefixCd ?? undefined,
         // Preserve the NAGS OEM list price when present ($0 only for unpriced

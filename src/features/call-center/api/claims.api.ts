@@ -613,6 +613,10 @@ export interface AddPartInput {
   linkedToPartId?: string;
   glassCategory?:  GlassCategory;
   prefixCd?:       string;
+  /** True for OEM glass — backend prices it from the rule OEM bucket
+   *  (NAGS list / list±5% per carrier) instead of the aftermarket discounts.
+   *  Set by the OEM picker tab; aftermarket NAGS glass omits it (false). */
+  isOem?:          boolean;
   labourHours?:    number;
   kitSize?:        number;
   // ── Repair line (lineType='REPAIR') ──────────────────────────────────────
