@@ -1,31 +1,55 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../utils/cn';
 import { formatCurrency } from '../../../utils/format';
-import { batchesApi } from '../api/batches.api';
+import { batchesApi, type ExportRow } from '../api/batches.api';
 import type { ApiErrorResponse } from '../../../types/api.types';
 import type { BatchedInvoice } from '../types/batch.types';
 
 export function BatchedInvoicesPage() {
   const navigate = useNavigate();
-  const [batches, setBatches] = useState<BatchedInvoice[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error,   setError]   = useState<string | null>(null);
+  const [batches, setBatches]           = useState<BatchedInvoice[]>([]);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [loading, setLoading]           = useState(true);
+  const [error,   setError]             = useState<string | null>(null);
+  const [exporting, setExporting]       = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    batchesApi
-      .list()
-      .then((rows) => { if (!cancelled) setBatches(rows); })
+    Promise.all([batchesApi.list(), batchesApi.pendingExport()])
+      .then(([rows, pending]) => { if (!cancelled) { setBatches(rows); setPendingCount(pending); } })
       .catch((err: ApiErrorResponse | undefined) => {
         if (!cancelled) setError(err?.message ?? 'Failed to load batches.');
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, []);
+
+  // Finance bulk export (Row 10): flip all INVOICED claims to EXPORTED as one
+  // batch, download the raw rows as CSV (finance reformats → Dynamics 365).
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const res = await batchesApi.exportInvoiced();
+      if (!res.batchNo || res.count === 0) {
+        toast('No invoiced claims to export right now.');
+        return;
+      }
+      downloadCsv(`${res.batchNo}.csv`, toCsv(res.rows));
+      toast.success(`Exported ${res.count} claim${res.count === 1 ? '' : 's'} as ${res.batchNo}`);
+      const [rows, pending] = await Promise.all([batchesApi.list(), batchesApi.pendingExport()]);
+      setBatches(rows);
+      setPendingCount(pending);
+    } catch (err) {
+      toast.error((err as ApiErrorResponse | undefined)?.message ?? 'Export failed.');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -46,6 +70,21 @@ export function BatchedInvoicesPage() {
         <header className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <h1 className="text-xl font-semibold text-foreground">Batched Invoices</h1>
           <div className="flex flex-wrap gap-2">
+            <Button
+              onClick={() => void handleExport()}
+              isLoading={exporting}
+              disabled={pendingCount === 0}
+              title={pendingCount === 0 ? 'No invoiced claims awaiting export' : 'Export all invoiced claims as a batch (finance → Dynamics 365)'}
+              leftIcon={
+                <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+              }
+            >
+              Export invoiced{pendingCount > 0 ? ` (${pendingCount})` : ''}
+            </Button>
             <Button
               variant="outline"
               onClick={() => navigate('/call-center/claims')}
@@ -140,6 +179,34 @@ export function BatchedInvoicesPage() {
       </div>
     </div>
   );
+}
+
+const EXPORT_COLUMNS: (keyof ExportRow)[] = [
+  'batchNo', 'controlNo', 'shopName', 'carrier', 'customerName', 'vehicle',
+  'invoiceNumber', 'invoiceDate', 'preTaxAmount', 'taxAmount', 'deductible', 'totalSum', 'exportedAt',
+];
+
+function toCsv(rows: ExportRow[]): string {
+  const esc = (v: unknown) => {
+    const s = String(v ?? '');
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const header = EXPORT_COLUMNS.join(',');
+  const body = rows.map((r) => EXPORT_COLUMNS.map((c) => esc(r[c])).join(',')).join('\n');
+  return `${header}\n${body}\n`;
+}
+
+function downloadCsv(filename: string, csv: string) {
+  // Raw export for finance to reformat + upload to Dynamics 365.
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 function ExportedBadge({ exported }: { exported: boolean }) {
