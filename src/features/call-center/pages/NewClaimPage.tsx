@@ -1575,6 +1575,9 @@ function PartsAndInvoiceTab({
             isOpen={invoiceOpen}
             onClose={() => setInvoiceOpen(false)}
             claimIdOrRef={claimIdOrRef}
+            // parts → the modal's soft-warn checks for a calibration line to
+            // know if a calibration report is also a required doc.
+            parts={parts}
             // refresh() re-fetches the claim (status flips to INVOICED
             // server-side — the header badge updates) and bumps the
             // TotalsPanel refreshKey.

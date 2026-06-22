@@ -57,23 +57,25 @@ describe('DocumentsSection', () => {
     await waitFor(() => expect(mockList).toHaveBeenCalledWith('WC-1'));
   });
 
-  it('shows "Calibration report — Required" ONLY when a non-CAL-NONE calibration line exists', async () => {
+  // "Calibration report" also appears as an always-present upload TILE, so the
+  // checklist row is identified by its unique "ADAS · Required" chip instead.
+  it('shows the calibration checklist row ONLY when a non-CAL-NONE calibration line exists', async () => {
     renderSection({ claimIdOrRef: 'WC-1', isClaimSaved: true, parts: [GLASS, CAL] });
-    expect(await screen.findByText('Calibration report')).toBeInTheDocument();
+    expect(await screen.findByText('ADAS · Required')).toBeInTheDocument();
     expect(screen.getByText(/needed to complete this claim/i)).toBeInTheDocument();
   });
 
-  it('does NOT list a calibration row when the claim has no calibration line', async () => {
+  it('does NOT show the calibration checklist row when the claim has no calibration line', async () => {
     renderSection({ claimIdOrRef: 'WC-2', isClaimSaved: true, parts: [GLASS] });
-    // invoice row always present; calibration row absent
+    // invoice row always present; calibration checklist row absent
     expect(await screen.findByText('Shop invoice')).toBeInTheDocument();
-    expect(screen.queryByText('Calibration report')).not.toBeInTheDocument();
+    expect(screen.queryByText('ADAS · Required')).not.toBeInTheDocument();
   });
 
   it('treats a CAL-NONE opt-out line as NOT requiring a calibration report', async () => {
     renderSection({ claimIdOrRef: 'WC-3', isClaimSaved: true, parts: [GLASS, CAL_NONE] });
     expect(await screen.findByText('Shop invoice')).toBeInTheDocument();
-    expect(screen.queryByText('Calibration report')).not.toBeInTheDocument();
+    expect(screen.queryByText('ADAS · Required')).not.toBeInTheDocument();
   });
 
   it('lets the CSR retry a failed upload with the same kind — no re-stage', async () => {
@@ -102,9 +104,33 @@ describe('DocumentsSection', () => {
     await user.click(retry);
 
     await waitFor(() =>
-      expect(mockUpload).toHaveBeenLastCalledWith('WC-9', file, 'INVOICE_ANNEXURE', expect.any(Function)),
+      expect(mockUpload).toHaveBeenLastCalledWith('WC-9', file, 'INVOICE_ANNEXURE', expect.any(Function), expect.anything()),
     );
     expect(await screen.findByText('shop_invoice.pdf')).toBeInTheDocument();
+  });
+
+  it('pre-pick: choosing a type tile then a file uploads directly with that kind (no staged step)', async () => {
+    const user = userEvent.setup();
+    const saved: ClaimDocument = {
+      id: 'd7', name: 'inv.pdf', kind: 'INVOICE_ANNEXURE',
+      mimeType: 'application/pdf', sizeBytes: 1, uploadedAt: '2026-06-22T09:00:00.000Z', uploadedBy: null,
+    };
+    renderSection({ claimIdOrRef: 'WC-7', isClaimSaved: true, parts: [GLASS] });
+    await waitFor(() => expect(mockList).toHaveBeenCalledWith('WC-7'));
+
+    // Pick the type FIRST (tile), then choose the file → uploads directly.
+    mockUpload.mockResolvedValueOnce(saved);
+    mockList.mockResolvedValueOnce([saved]);
+    await user.click(screen.getByRole('button', { name: /invoice \/ annexure/i }));
+    const file = new File(['x'], 'inv.pdf', { type: 'application/pdf' });
+    await user.upload(screen.getByLabelText('Upload claim document'), file);
+
+    await waitFor(() =>
+      expect(mockUpload).toHaveBeenCalledWith('WC-7', file, 'INVOICE_ANNEXURE', expect.any(Function), expect.anything()),
+    );
+    // Pre-pick means no "pick a type to save" staged step.
+    expect(screen.queryByRole('button', { name: /pick type to save/i })).not.toBeInTheDocument();
+    expect(await screen.findByText('inv.pdf')).toBeInTheDocument();
   });
 
   it('hides the checklist once the invoice is uploaded (no calibration needed) and shows the uploader name', async () => {

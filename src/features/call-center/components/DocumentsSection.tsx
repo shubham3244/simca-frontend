@@ -1,10 +1,10 @@
 import {
-  useCallback,
   useEffect,
   useRef,
   useState,
   type ChangeEvent,
   type DragEvent,
+  type ReactNode,
 } from 'react';
 import { toast } from 'sonner';
 import { cn } from '../../../utils/cn';
@@ -22,22 +22,25 @@ import type { ClaimPart } from '../types/claim-detail.types';
  * Documents section on the CSR claim page (Sprint 3.12).
  *
  * v1 workflow (Akash, 2026-06-22): the workshop EMAILS the invoice → the CSR
- * drops files here, tags each with a `kind`, and they save. Maps to the
- * claim-documents backend (POST/GET/GET/DELETE /v1/claims/:id/documents).
+ * uploads + tags it here. Maps to the claim-documents backend
+ * (POST/GET/GET/DELETE /v1/claims/:id/documents).
  *
- * Build rules carried from the verified design handoff:
- *  - Tag flow = STAGE client-side → pick a kind → POST with that kind (the
- *    backend takes `kind` in the multipart body, so no API change). Upload
- *    only starts after a kind is chosen, so the uploading row already shows
- *    its tag. One file per POST — multi-file is a loop.
+ * Build rules (from the verified design handoff):
+ *  - PRE-PICK: the CSR picks the type first (tile) → the file picker opens →
+ *    POST carries that `kind`, so every uploaded file arrives tagged (no
+ *    untagged limbo). Tiles are expanded when empty and collapse to a compact
+ *    "+ Add document" once files exist (aria-expanded + keyboard).
+ *  - Drag-drop is also supported: dropping a file onto a TILE uploads it as
+ *    that kind; dropping onto the area (not a tile) lands it as a row with an
+ *    inline type prompt (then it POSTs on pick).
  *  - The "Needed to complete this claim" checklist is claim-driven & REACTIVE:
  *    invoice always required; calibration report required ONLY when the claim
- *    already has a non-CAL-NONE CALIBRATION line (there is no ADAS-glass
- *    detection in the system); photos optional. NO "send to insurer" step.
- *  - PDF/JPG/PNG + 10 MB is enforced client-side (the BE has no fileFilter).
- *  - A saved document's `kind` is shown as a static tag — there is no PATCH
- *    endpoint to re-tag, so the type menu is only on STAGED (not-yet-saved)
- *    rows. Re-tagging a saved file is a backend follow-up.
+ *    has a non-CAL-NONE CALIBRATION line (no ADAS-glass detection); photos
+ *    optional. No "send to insurer" step. (The Generate-Invoice soft-warn lives
+ *    in GenerateInvoiceModal, not here.)
+ *  - PDF/JPG/PNG + 10 MB enforced client-side (the BE has no fileFilter).
+ *  - Saved-row tags are STATIC — no PATCH endpoint to re-tag; change = delete &
+ *    re-upload. The uploading-row ✕ aborts the in-flight request.
  */
 interface DocumentsSectionProps {
   claimIdOrRef: string | null;
@@ -62,18 +65,32 @@ function kindMeta(kind: string) {
   return KIND_META[kind as ClaimDocumentKind] ?? KIND_META.OTHER;
 }
 
-interface StagedFile {
+const TILES: { kind: ClaimDocumentKind; sub: string; iconBg: string; icon: ReactNode }[] = [
+  { kind: 'INVOICE_ANNEXURE',   sub: 'From the workshop', iconBg: 'bg-blue-50',       icon: <FileIcon className="size-5 text-blue-600" /> },
+  { kind: 'CALIBRATION_REPORT', sub: 'ADAS scan',         iconBg: 'bg-[#0E7C86]/10',  icon: <ScanIcon className="size-5 text-[#0E7C86]" /> },
+  { kind: 'PHOTO',              sub: 'Damage / vehicle',  iconBg: 'bg-green-50',      icon: <ImageIcon className="size-5 text-green-600" /> },
+  { kind: 'OTHER',              sub: 'Anything else',     iconBg: 'bg-muted',         icon: <FileIcon className="size-5 text-muted-foreground" /> },
+];
+
+interface PendingFile {
   localId:  string;
   file:     File;
   status:   'staged' | 'uploading' | 'error';
   progress: number;
-  /** The last-picked kind — kept so an upload-failure row can retry in one
-   *  click (the staged File is still in memory). Undefined until tagged. */
+  /** Chosen kind — set immediately for the tile/drop-on-tile path, set on pick
+   *  for the drag-onto-area path. Kept so a failed upload can retry in one click. */
   kind?:    ClaimDocumentKind;
-  /** Set when status === 'error'. */
   error?:   string;
   /** True when the error is a size overflow (offer "Choose a smaller file"). */
   tooBig?:  boolean;
+}
+
+/** Classify a file for upload; returns an error message (+ tooBig) or null. */
+function classify(file: File): { error: string; tooBig?: boolean } | null {
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  if (!ALLOWED_EXT.includes(ext)) return { error: 'Unsupported type — PDF, JPG, or PNG only' };
+  if (file.size > MAX_BYTES) return { error: `${formatBytes(file.size)} — over the 10 MB limit.`, tooBig: true };
+  return null;
 }
 
 export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: DocumentsSectionProps) {
@@ -81,99 +98,132 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
   const inputRef = useRef<HTMLInputElement | null>(null);
   const localIdRef = useRef(0);
   const nextLocalId = () => String((localIdRef.current += 1));
+  /** Per-in-flight-upload aborters so the row ✕ can cancel. */
+  const abortersRef = useRef<Map<string, AbortController>>(new Map());
+  /** Set when a tile is clicked, so the shared file input knows the chosen kind. */
+  const pendingKindRef = useRef<ClaimDocumentKind | null>(null);
 
   const [docs, setDocs]           = useState<ClaimDocument[]>([]);
   const [loading, setLoading]     = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [staged, setStaged]       = useState<StagedFile[]>([]);
+  const [pending, setPending]     = useState<PendingFile[]>([]);
   const [dragging, setDragging]   = useState(false);
+  const [addOpen, setAddOpen]     = useState(false);
 
-  const loadDocs = useCallback(async () => {
+  const reloadDocs = async () => {
     if (!claimIdOrRef) return;
-    setLoading(true);
-    setLoadError(null);
     try {
       setDocs(await claimsApi.listDocuments(claimIdOrRef));
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Failed to load documents');
-    } finally {
-      setLoading(false);
+    } catch {
+      // A refresh failure leaves the prior list; the row already POSTed fine.
     }
-  }, [claimIdOrRef]);
+  };
 
-  // Initial / claim-switch load. The `ignore` flag drops a late-resolving
-  // response so an old claim's documents can't clobber the current claim's.
-  // (The parent also keys this component on the claim, which remounts it on a
-  // switch — belt and suspenders against the cross-claim race.)
+  // Initial / claim-switch load. `ignore` drops a late response so an old
+  // claim's docs can't clobber the current claim's (parent also keys this
+  // component on the claim → remount on switch; belt and suspenders).
   useEffect(() => {
     if (!isClaimSaved || !claimIdOrRef) return;
     let ignore = false;
-    setLoading(true);
-    setLoadError(null);
-    claimsApi.listDocuments(claimIdOrRef)
-      .then((d) => { if (!ignore) setDocs(d); })
-      .catch((err) => { if (!ignore) setLoadError(err instanceof Error ? err.message : 'Failed to load documents'); })
-      .finally(() => { if (!ignore) setLoading(false); });
+    const load = async () => {
+      setLoading(true);
+      setLoadError(null);
+      try {
+        const d = await claimsApi.listDocuments(claimIdOrRef);
+        if (!ignore) setDocs(d);
+      } catch (err) {
+        if (!ignore) setLoadError(err instanceof Error ? err.message : 'Failed to load documents');
+      } finally {
+        if (!ignore) setLoading(false);
+      }
+    };
+    void load();
     return () => { ignore = true; };
   }, [isClaimSaved, claimIdOrRef]);
 
-  // ── Staging (option c: hold client-side, tag, then POST) ───────────────────
-  const stageFiles = (files: File[]) => {
-    if (files.length === 0) return;
-    const entries: StagedFile[] = files.map((file) => {
-      const ext   = file.name.split('.').pop()?.toLowerCase() ?? '';
-      const tooBig = file.size > MAX_BYTES;
-      const badType = !ALLOWED_EXT.includes(ext);
-      if (badType) {
-        return { localId: nextLocalId(), file, status: 'error', progress: 0, error: 'Unsupported type — PDF, JPG, or PNG only' };
-      }
-      if (tooBig) {
-        return { localId: nextLocalId(), file, status: 'error', progress: 0, tooBig: true, error: `${formatBytes(file.size)} — over the 10 MB limit.` };
-      }
-      return { localId: nextLocalId(), file, status: 'staged', progress: 0 };
-    });
-    setStaged((prev) => [...prev, ...entries]);
-  };
-
-  const handleInputChange = (e: ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) stageFiles(Array.from(e.target.files));
-    e.target.value = ''; // allow re-selecting the same file
-  };
-
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setDragging(false);
-    stageFiles(Array.from(e.dataTransfer.files));
-  };
-
-  const discardStaged = (localId: string) =>
-    setStaged((prev) => prev.filter((s) => s.localId !== localId));
-
-  // Picking a kind on a staged row triggers the POST with that kind.
-  const saveStaged = async (localId: string, kind: ClaimDocumentKind) => {
+  // ── Upload pipeline ────────────────────────────────────────────────────────
+  /** POST one file. The file is passed explicitly (not read from state) so a
+   *  freshly-added row uploads without a stale-closure read. */
+  const runUpload = async (localId: string, kind: ClaimDocumentKind, file: File) => {
     if (!claimIdOrRef) return;
-    const entry = staged.find((s) => s.localId === localId);
-    if (!entry) return;
-
-    setStaged((prev) => prev.map((s) =>
-      s.localId === localId ? { ...s, status: 'uploading', progress: 0, error: undefined, kind } : s,
+    setPending((prev) => prev.map((p) =>
+      p.localId === localId ? { ...p, status: 'uploading', progress: 0, error: undefined, kind } : p,
     ));
+    const controller = new AbortController();
+    abortersRef.current.set(localId, controller);
     try {
-      await claimsApi.uploadDocument(claimIdOrRef, entry.file, kind, (pct) => {
-        setStaged((prev) => prev.map((s) =>
-          s.localId === localId ? { ...s, progress: pct } : s,
-        ));
-      });
-      discardStaged(localId);
-      await loadDocs();
-      toast.success(`${entry.file.name} uploaded & tagged`);
+      await claimsApi.uploadDocument(
+        claimIdOrRef, file, kind,
+        (pct) => setPending((prev) => prev.map((p) => (p.localId === localId ? { ...p, progress: pct } : p))),
+        controller.signal,
+      );
+      abortersRef.current.delete(localId);
+      setPending((prev) => prev.filter((p) => p.localId !== localId));
+      await reloadDocs();
+      toast.success(`${file.name} uploaded & tagged`);
     } catch (err) {
+      abortersRef.current.delete(localId);
+      if (err instanceof Error && err.name === 'AbortError') return; // canceled — row already removed
       const message = err instanceof Error ? err.message : 'Upload failed';
-      setStaged((prev) => prev.map((s) =>
-        s.localId === localId ? { ...s, status: 'error', error: message, tooBig: false } : s,
+      setPending((prev) => prev.map((p) =>
+        p.localId === localId ? { ...p, status: 'error', error: message, tooBig: false } : p,
       ));
       toast.error(message);
     }
+  };
+
+  /** Add files to the pipeline. `kind` set (tile/drop-on-tile) → upload now;
+   *  undefined (drag-onto-area) → land as a row with a type prompt. */
+  const addFiles = (files: File[], kind?: ClaimDocumentKind) => {
+    if (files.length === 0) return;
+    const fresh: PendingFile[] = files.map((file) => {
+      const bad = classify(file);
+      if (bad) return { localId: nextLocalId(), file, status: 'error', progress: 0, error: bad.error, tooBig: bad.tooBig };
+      return { localId: nextLocalId(), file, status: kind ? 'uploading' : 'staged', progress: 0, kind };
+    });
+    setPending((prev) => [...prev, ...fresh]);
+    if (kind) fresh.forEach((p) => { if (p.status === 'uploading') void runUpload(p.localId, kind, p.file); });
+  };
+
+  const handleInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    const kind = pendingKindRef.current ?? undefined;
+    pendingKindRef.current = null;
+    e.target.value = ''; // allow re-selecting the same file
+    addFiles(files, kind);
+  };
+
+  const onTile = (kind: ClaimDocumentKind) => {
+    pendingKindRef.current = kind;
+    inputRef.current?.click();
+  };
+
+  const handleAreaDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragging(false);
+    addFiles(Array.from(e.dataTransfer.files)); // no kind → prompt type on the row
+  };
+
+  const handleTileDrop = (e: DragEvent<HTMLButtonElement>, kind: ClaimDocumentKind) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragging(false);
+    addFiles(Array.from(e.dataTransfer.files), kind);
+  };
+
+  const discard = (localId: string) =>
+    setPending((prev) => prev.filter((p) => p.localId !== localId));
+
+  const cancelUpload = (localId: string) => {
+    abortersRef.current.get(localId)?.abort();
+    abortersRef.current.delete(localId);
+    discard(localId);
+  };
+
+  /** Pick a kind on a drag-landed row, or retry a failed row — both POST. */
+  const pickKindAndUpload = (localId: string, kind: ClaimDocumentKind) => {
+    const entry = pending.find((p) => p.localId === localId);
+    if (entry) void runUpload(localId, kind, entry.file);
   };
 
   const handleDownload = async (doc: ClaimDocument) => {
@@ -197,7 +247,7 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
     if (!ok) return;
     try {
       await claimsApi.deleteDocument(claimIdOrRef, doc.id);
-      await loadDocs();
+      await reloadDocs();
       toast.success(`${doc.name} removed`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Delete failed');
@@ -212,15 +262,15 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
   const hasKind = (k: ClaimDocumentKind) => docs.some((d) => d.kind === k);
   const invoiceDone = hasKind('INVOICE_ANNEXURE');
   const calDone     = hasKind('CALIBRATION_REPORT');
-  // Show the checklist only while a REQUIRED item is still outstanding.
   const showChecklist = !invoiceDone || (needsCalibration && !calDone);
 
-  const uploadingCount = staged.filter((s) => s.status === 'uploading').length;
+  const uploadingCount = pending.filter((p) => p.status === 'uploading').length;
   const countLabel = uploadingCount > 0
     ? `${uploadingCount} uploading`
     : `${docs.length} ${docs.length === 1 ? 'file' : 'files'}`;
 
-  const isEmpty = docs.length === 0 && staged.length === 0;
+  const isEmpty = docs.length === 0 && pending.length === 0;
+  const showTiles = docs.length === 0 || addOpen;
 
   // ── Gate: documents need a persisted claim ─────────────────────────────────
   if (!isClaimSaved || !claimIdOrRef) {
@@ -238,7 +288,7 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
     <section className="rounded-lg bg-secondary p-6">
       <SectionHeader count={countLabel} />
 
-      {/* Completion checklist (empty/outstanding only) */}
+      {/* Completion checklist (while a required item is outstanding) */}
       {showChecklist && (
         <div className="mt-5 rounded-md border border-blue-200 bg-blue-50 p-4">
           <div className="flex items-center gap-2 text-blue-900">
@@ -275,47 +325,76 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
         </div>
       )}
 
-      {/* Dropzone */}
+      {/* Add documents — pre-pick tiles (expanded when empty / opened) or a
+          compact "+ Add document" bar once files exist. The whole block is a
+          drop target (drag-onto-area → prompt type on the row). */}
       <div
-        role="button"
-        tabIndex={0}
-        aria-label="Upload a document — PDF, JPG or PNG, up to 10 MB each"
-        onClick={() => inputRef.current?.click()}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inputRef.current?.click(); }
-        }}
         onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
         onDragLeave={() => setDragging(false)}
-        onDrop={handleDrop}
+        onDrop={handleAreaDrop}
         className={cn(
-          'mt-5 flex cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed bg-background px-6 py-10 text-center transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'mt-5 rounded-md border-2 border-dashed transition-colors',
           dragging ? 'border-primary/60' : 'border-border',
         )}
       >
-        <span className="flex size-11 items-center justify-center rounded-full bg-background shadow-sm ring-1 ring-border">
-          <UploadIcon />
-        </span>
-        <p className="mt-3 text-sm font-semibold text-foreground">
-          {isEmpty ? 'Drop the emailed invoice here' : 'Drop files here'} or{' '}
-          <span className="text-primary underline">browse</span>
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground">PDF, JPG, PNG · up to 10 MB each · multiple files OK</p>
+        {showTiles ? (
+          <div className="p-4">
+            <p className="text-center text-sm font-medium text-foreground">What are you uploading?</p>
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {TILES.map((t) => (
+                <button
+                  key={t.kind}
+                  type="button"
+                  onClick={() => onTile(t.kind)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => handleTileDrop(e, t.kind)}
+                  className="flex flex-col items-center gap-1.5 rounded-md border border-border bg-background p-4 text-center transition-colors hover:border-primary/40 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span className={cn('flex size-9 items-center justify-center rounded-md', t.iconBg)}>{t.icon}</span>
+                  <span className="text-sm font-medium text-foreground">{kindMeta(t.kind).label}</span>
+                  <span className="text-xs text-muted-foreground">{t.sub}</span>
+                </button>
+              ))}
+            </div>
+            <p className="mt-3 text-center text-xs text-muted-foreground">
+              Pick a type → choose the file, or drag the emailed invoice onto a tile. PDF, JPG, PNG · up to 10 MB each.
+            </p>
+            {docs.length > 0 && (
+              <div className="mt-2 text-center">
+                <button type="button" onClick={() => setAddOpen(false)} className="text-xs text-muted-foreground underline">
+                  Close
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <button
+            type="button"
+            aria-expanded={addOpen}
+            onClick={() => setAddOpen(true)}
+            className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="flex items-center gap-2 text-sm font-semibold text-primary"><PlusIcon /> Add document</span>
+            <span className="text-xs text-muted-foreground">Pick a type or drag from email · expands on click</span>
+          </button>
+        )}
         <input ref={inputRef} type="file" accept={ACCEPT} multiple onChange={handleInputChange} className="hidden" aria-label="Upload claim document" tabIndex={-1} />
       </div>
 
       {/* Load error */}
       {loadError && <p role="alert" className="mt-3 text-sm text-destructive">{loadError}</p>}
 
-      {/* Staged rows (uploading / error / awaiting tag) */}
-      {staged.length > 0 && (
+      {/* In-flight rows (uploading / error / awaiting type) */}
+      {pending.length > 0 && (
         <ul className="mt-4 flex flex-col gap-2">
-          {staged.map((s) => (
-            <StagedRow
-              key={s.localId}
-              entry={s}
-              onPickKind={(k) => void saveStaged(s.localId, k)}
-              onDiscard={() => discardStaged(s.localId)}
-              onChooseSmaller={() => { discardStaged(s.localId); inputRef.current?.click(); }}
+          {pending.map((p) => (
+            <PendingRow
+              key={p.localId}
+              entry={p}
+              onPickKind={(k) => pickKindAndUpload(p.localId, k)}
+              onCancel={() => cancelUpload(p.localId)}
+              onDiscard={() => discard(p.localId)}
+              onChooseSmaller={() => { discard(p.localId); inputRef.current?.click(); }}
             />
           ))}
         </ul>
@@ -337,13 +416,9 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
 
       {/* Empty hint */}
       {isEmpty && !loading && (
-        <div className="mt-6 flex flex-col items-center py-4 text-center">
-          <span className="flex size-12 items-center justify-center rounded-lg bg-background ring-1 ring-border">
-            <FileIcon className="size-6 text-muted-foreground" />
-          </span>
-          <p className="mt-3 text-sm font-semibold text-foreground">No documents yet</p>
-          <p className="mt-1 text-xs text-muted-foreground">When the workshop emails the invoice, drop it here and tag it.</p>
-        </div>
+        <p className="mt-4 text-center text-sm text-muted-foreground">
+          No documents yet — pick a type above to add the first one.
+        </p>
       )}
     </section>
   );
@@ -434,6 +509,7 @@ function SavedRow({
           {doc.uploadedBy && <> · <span className="inline-flex items-center gap-1"><UserIcon /> {doc.uploadedBy.name}</span></>}
         </p>
       </div>
+      {/* Saved tag is STATIC — no PATCH endpoint to re-tag (change = delete & re-upload). */}
       <KindTag kind={doc.kind} />
       <IconButton label={`Download ${doc.name}`} onClick={onDownload}><DownloadIcon /></IconButton>
       <IconButton label={`Delete ${doc.name}`} onClick={onDelete} danger><TrashIcon /></IconButton>
@@ -441,15 +517,17 @@ function SavedRow({
   );
 }
 
-function StagedRow({
-  entry, onPickKind, onDiscard, onChooseSmaller,
+function PendingRow({
+  entry, onPickKind, onCancel, onDiscard, onChooseSmaller,
 }: {
-  entry: StagedFile;
+  entry: PendingFile;
   onPickKind: (k: ClaimDocumentKind) => void;
+  onCancel: () => void;
   onDiscard: () => void;
   onChooseSmaller: () => void;
 }) {
   const isError = entry.status === 'error';
+  const isUploading = entry.status === 'uploading';
   return (
     <li className={cn(
       'flex items-center gap-3 rounded-md border px-3 py-2.5',
@@ -458,7 +536,7 @@ function StagedRow({
       <FileThumb name={entry.file.name} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium text-foreground">{entry.file.name}</p>
-        {entry.status === 'uploading' ? (
+        {isUploading ? (
           <>
             <p className="text-xs font-medium text-primary">{formatBytes(entry.file.size)} · Uploading… {entry.progress}%</p>
             <ProgressBar value={entry.progress} className="mt-1.5 h-1.5" ariaLabel="Upload progress" />
@@ -473,14 +551,14 @@ function StagedRow({
             )}
           </p>
         ) : (
-          <p className="text-xs text-amber-700">{formatBytes(entry.file.size)} · Staged — pick a type to save</p>
+          <p className="text-xs text-amber-700">{formatBytes(entry.file.size)} · Pick a type to save</p>
         )}
       </div>
 
+      {/* Drag-landed (untyped) row → pick a type to save. */}
       {entry.status === 'staged' && <KindMenu onPick={onPickKind} />}
 
-      {/* Retry an upload that failed AFTER it was tagged — the File is still
-          staged in memory, so re-fire the POST with the same kind in one click. */}
+      {/* Retry a tagged upload that failed — the File is still in memory. */}
       {isError && entry.kind && (
         <button
           type="button"
@@ -491,9 +569,9 @@ function StagedRow({
         </button>
       )}
 
-      {entry.status !== 'uploading' && (
-        <IconButton label="Discard" onClick={onDiscard}><XIcon /></IconButton>
-      )}
+      {isUploading
+        ? <IconButton label="Cancel upload" onClick={onCancel}><XIcon /></IconButton>
+        : <IconButton label="Discard" onClick={onDiscard}><XIcon /></IconButton>}
     </li>
   );
 }
@@ -555,7 +633,7 @@ function KindMenu({ onPick }: { onPick: (k: ClaimDocumentKind) => void }) {
 function IconButton({
   label, onClick, danger, children,
 }: {
-  label: string; onClick: () => void; danger?: boolean; children: React.ReactNode;
+  label: string; onClick: () => void; danger?: boolean; children: ReactNode;
 }) {
   return (
     <button
@@ -601,11 +679,14 @@ function fileBadge(name: string): { label: string; cls: string } {
 
 const svgBase = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
 
-function UploadIcon() {
-  return <svg className="size-5 text-primary" {...svgBase}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>;
-}
 function FileIcon({ className }: { className?: string }) {
   return <svg className={className} {...svgBase}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>;
+}
+function ScanIcon({ className }: { className?: string }) {
+  return <svg className={className} {...svgBase}><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" /><line x1="3" y1="12" x2="21" y2="12" /></svg>;
+}
+function ImageIcon({ className }: { className?: string }) {
+  return <svg className={className} {...svgBase}><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.5-3.5L9 20" /></svg>;
 }
 function DownloadIcon() {
   return <svg className="size-4" {...svgBase}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>;
@@ -627,6 +708,9 @@ function ChevronIcon() {
 }
 function RetryIcon() {
   return <svg className="size-3.5" {...svgBase}><polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" /></svg>;
+}
+function PlusIcon() {
+  return <svg className="size-4" {...svgBase}><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>;
 }
 function UserIcon() {
   return <svg className="inline size-3" {...svgBase}><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>;

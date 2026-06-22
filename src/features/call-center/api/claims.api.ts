@@ -515,6 +515,7 @@ export const claimsApi = {
     file:          File,
     kind:          ClaimDocumentKind,
     onProgress?:   (percent: number) => void,
+    signal?:       AbortSignal,
   ): Promise<ClaimDocument> {
     return new Promise<ClaimDocument>((resolve, reject) => {
       const url = `${env.API_BASE_URL}/claims/${encodeURIComponent(idOrControlNo)}/documents`;
@@ -554,11 +555,20 @@ export const claimsApi = {
       // staged row's catch flips it back to 'error', which re-enables Retry.
       xhr.timeout = 60_000;
       xhr.ontimeout = () => reject(new Error('Upload timed out — check your connection and retry'));
+      // Cancel support — the uploading row's ✕ aborts the in-flight request.
+      // Rejects with an AbortError the caller can ignore silently (no toast).
+      xhr.onabort = () => {
+        const err = new Error('Upload canceled');
+        err.name = 'AbortError';
+        reject(err);
+      };
 
       const form = new FormData();
       form.append('file', file);
       form.append('kind', kind);
+      if (signal) signal.addEventListener('abort', () => xhr.abort(), { once: true });
       xhr.send(form);
+      if (signal?.aborted) xhr.abort();
     });
   },
 

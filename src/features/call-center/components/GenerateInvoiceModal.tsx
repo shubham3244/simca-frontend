@@ -5,15 +5,20 @@ import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import {
   claimsApi,
+  type ClaimDocument,
   type GenerateInvoiceInput,
   type GeneratedInvoice,
 } from '../api/claims.api';
+import type { ClaimPart } from '../types/claim-detail.types';
 import type { ApiErrorResponse } from '../../../types/api.types';
 
 interface GenerateInvoiceModalProps {
   isOpen:       boolean;
   onClose:      () => void;
   claimIdOrRef: string;
+  /** Claim parts — used only to decide if a calibration report is also a
+   *  required document for the soft-warn (a non-CAL-NONE CALIBRATION line). */
+  parts:        ClaimPart[];
   /** Called after a successful generate so the host refreshes claim +
    *  totals (status flips to INVOICED server-side). */
   onGenerated:  (invoice: GeneratedInvoice) => void;
@@ -43,6 +48,7 @@ export function GenerateInvoiceModal({
   isOpen,
   onClose,
   claimIdOrRef,
+  parts,
   onGenerated,
 }: GenerateInvoiceModalProps) {
   const [invoiceDate,   setInvoiceDate]   = useState('');
@@ -57,6 +63,8 @@ export function GenerateInvoiceModal({
    *  knows what the empty-form default (leaving the field at 0) will apply. */
   const [autoAdminFee,     setAutoAdminFee]     = useState<number | null>(null);
   const [autoAdminFeeKind, setAutoAdminFeeKind] = useState<'REPLACE' | 'REPAIR' | 'NONE'>('NONE');
+  /** Documents on the claim — drives the soft-warn for missing required docs. */
+  const [docs, setDocs] = useState<ClaimDocument[]>([]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -67,6 +75,7 @@ export function GenerateInvoiceModal({
     setAutoTaxLabel(null);
     setAutoAdminFee(null);
     setAutoAdminFeeKind('NONE');
+    setDocs([]);
     let aborted = false;
     claimsApi.getPricingPreview(claimIdOrRef).then((preview) => {
       if (aborted) return;
@@ -80,8 +89,24 @@ export function GenerateInvoiceModal({
       // Preview unavailable — the BE still auto-resolves on generate; the
       // modal just can't display the rate up front.
     });
+    claimsApi.listDocuments(claimIdOrRef)
+      .then((d) => { if (!aborted) setDocs(d); })
+      .catch(() => { /* doc list unavailable — skip the soft-warn rather than block */ });
     return () => { aborted = true; };
   }, [isOpen, claimIdOrRef]);
+
+  // ── Soft-warn: required docs missing (never blocks — Akash 2026-06-22) ──────
+  // Invoice always expected; calibration report only when the claim has a
+  // non-CAL-NONE CALIBRATION line. Reactive — no ADAS-glass detection.
+  const needsCalibration = parts.some(
+    (p) => (p.lineType ?? '').toUpperCase() === 'CALIBRATION'
+      && (p.partNumber ?? '').toUpperCase() !== 'CAL-NONE',
+  );
+  const hasInvoiceDoc = docs.some((d) => d.kind === 'INVOICE_ANNEXURE');
+  const hasCalDoc     = docs.some((d) => d.kind === 'CALIBRATION_REPORT');
+  const missingDocs: string[] = [];
+  if (!hasInvoiceDoc) missingDocs.push('Shop invoice');
+  if (needsCalibration && !hasCalDoc) missingDocs.push('Calibration report');
 
   async function handleGenerate() {
     const body: GenerateInvoiceInput = {};
@@ -125,6 +150,27 @@ export function GenerateInvoiceModal({
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Generate Invoice" maxWidth="md">
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-5">
+        {/* Soft-warn — nudges, never blocks (the Generate button still works).
+            The document may legitimately arrive after invoicing. */}
+        {missingDocs.length > 0 && (
+          <div role="alert" className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-amber-900">
+            <svg className="mt-0.5 size-4 shrink-0 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+            <div className="text-sm">
+              <p className="font-medium">This claim doesn&apos;t have all the documents it usually needs:</p>
+              <p className="mt-0.5">
+                {missingDocs.join(' · ')}
+                {needsCalibration && !hasCalDoc && <span className="text-amber-900/70"> (this claim has a calibration line)</span>}
+              </p>
+              <p className="mt-1 text-xs text-amber-900/80">
+                {docs.length} file{docs.length === 1 ? '' : 's'} uploaded{!hasInvoiceDoc ? ', but no invoice yet' : ''}. If you already
+                have them, upload first — otherwise you can generate now and add them when they arrive.
+              </p>
+            </div>
+          </div>
+        )}
+
         <p className="text-sm text-muted-foreground">
           Totals are calculated from the claim&apos;s current parts and labour.
           The invoice number is assigned automatically. Re-generating
