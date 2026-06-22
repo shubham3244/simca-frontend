@@ -1,4 +1,5 @@
 import { apiClient } from '../../../api/apiClient';
+import { env } from '../../../config/env';
 import type { ClaimSummary } from '../types/claim.types';
 import type { ClaimDetail } from '../types/claim-detail.types';
 import type { AuditLogRow } from '../types/audit-log.types';
@@ -144,6 +145,11 @@ interface BeClaimDetail {
     quantity: number; taxable: boolean;
     listPrice: string; shopPrice: string; carrierPrice: string;
     nagsPartId: string | null;
+    /** GLASS | ADHESIVE | MOULDING | HARDWARE | CALIBRATION | REPAIR | ...
+     *  The BE always projects this on the claim-detail wire shape; the FE
+     *  Documents checklist reads it to decide if a calibration report is
+     *  required (a non-CAL-NONE CALIBRATION line present on the claim). */
+    lineType: string | null;
   }>;
   labour: Array<{ id: string; label: string; amount: string }>;
   recommendedParts: Array<{
@@ -236,6 +242,7 @@ function adaptClaimDetail(be: BeClaimDetail): ClaimDetail {
       shopPrice:    Number(p.shopPrice),
       carrierPrice: Number(p.carrierPrice),
       nagsPartId:   p.nagsPartId,
+      lineType:     p.lineType ?? undefined,
     })),
     labour: (be.labour ?? []).map((l) => ({
       label:  l.label,
@@ -485,7 +492,129 @@ export const claimsApi = {
     );
     return env.data;
   },
+
+  // ── Sprint 3.12 — claim documents (Azure Blob) ─────────────────────────────
+
+  /** List the (non-deleted) documents attached to a claim. */
+  async listDocuments(idOrControlNo: string): Promise<ClaimDocument[]> {
+    const res = await apiClient.get<Envelope<ClaimDocument[]>>(
+      `/claims/${encodeURIComponent(idOrControlNo)}/documents`,
+    );
+    return res.data;
+  },
+
+  /**
+   * Upload ONE document (multipart `file` + `kind`). The BE accepts one file
+   * per request — callers loop for multi-file. Uses XMLHttpRequest (not the
+   * JSON-only apiClient) so the browser sets the multipart boundary AND we get
+   * real upload progress for the "Uploading… N%" UI. Cookies travel via
+   * withCredentials; the ngrok header mirrors apiClient.
+   */
+  uploadDocument(
+    idOrControlNo: string,
+    file:          File,
+    kind:          ClaimDocumentKind,
+    onProgress?:   (percent: number) => void,
+  ): Promise<ClaimDocument> {
+    return new Promise<ClaimDocument>((resolve, reject) => {
+      const url = `${env.API_BASE_URL}/claims/${encodeURIComponent(idOrControlNo)}/documents`;
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', url);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader('ngrok-skip-browser-warning', 'true');
+      // Deliberately NOT setting Content-Type — the browser must set the
+      // multipart/form-data boundary itself.
+
+      xhr.upload.onprogress = (e) => {
+        if (onProgress && e.lengthComputable) {
+          onProgress(Math.round((e.loaded / e.total) * 100));
+        }
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            const env = JSON.parse(xhr.responseText) as Envelope<ClaimDocument>;
+            resolve(env.data);
+          } catch {
+            reject(new Error('Upload succeeded but the response was unreadable'));
+          }
+        } else {
+          let message = `Upload failed (${xhr.status})`;
+          try {
+            const body = JSON.parse(xhr.responseText) as { message?: string | string[] };
+            if (body.message) {
+              message = Array.isArray(body.message) ? body.message.join(', ') : body.message;
+            }
+          } catch { /* keep the status-code fallback */ }
+          reject(new Error(message));
+        }
+      };
+      xhr.onerror = () => reject(new Error('Network error during upload'));
+
+      const form = new FormData();
+      form.append('file', file);
+      form.append('kind', kind);
+      xhr.send(form);
+    });
+  },
+
+  /** Soft-delete a document (CSR). */
+  async deleteDocument(idOrControlNo: string, docId: string): Promise<void> {
+    await apiClient.delete(
+      `/claims/${encodeURIComponent(idOrControlNo)}/documents/${encodeURIComponent(docId)}`,
+    );
+  },
+
+  /**
+   * Download a document. The BE serves it @RawResponse (binary, inline
+   * disposition) so the JSON apiClient can't be used — mirror
+   * downloadWorkOrderPdf: fetch the blob with credentials, then trigger a
+   * save via an anchor click.
+   */
+  async downloadDocument(idOrControlNo: string, docId: string, filename: string): Promise<void> {
+    const url = `${env.API_BASE_URL}/claims/${encodeURIComponent(idOrControlNo)}/documents/${encodeURIComponent(docId)}`;
+    const res = await fetch(url, {
+      credentials: 'include',
+      headers:     { 'ngrok-skip-browser-warning': 'true' },
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to download ${filename}: ${res.status} ${res.statusText}`);
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href     = objectUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(objectUrl);
+  },
 };
+
+// ── Claim document types (Sprint 3.12) ──────────────────────────────────────
+
+export const CLAIM_DOCUMENT_KINDS = [
+  'CALIBRATION_REPORT',
+  'INVOICE_ANNEXURE',
+  'PHOTO',
+  'OTHER',
+] as const;
+export type ClaimDocumentKind = (typeof CLAIM_DOCUMENT_KINDS)[number];
+
+export interface ClaimDocument {
+  id:         string;
+  name:       string;
+  /** One of CLAIM_DOCUMENT_KINDS; widened to string for forward-compat with
+   *  any future kinds the BE might add (renders as "Other"). */
+  kind:       ClaimDocumentKind | string;
+  mimeType:   string | null;
+  sizeBytes:  number;
+  uploadedAt: string;
+  /** Staff member who uploaded it (CSR/workshop). Null for legacy customer-
+   *  portal uploads with no actor. Display name only — no PII. */
+  uploadedBy: { id: string; name: string } | null;
+}
 
 export interface GenerateInvoiceInput {
   /** Manual single-rate override. Omit for automatic customer-province

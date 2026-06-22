@@ -37,6 +37,7 @@ import type { ApiErrorResponse } from '../../../types/api.types';
 import { CopyBlocksModal } from '../components/CopyBlocksModal';
 import { ExistingClientSearchModal } from '../components/ExistingClientSearchModal';
 import { SendWorkOrderModal } from '../components/SendWorkOrderModal';
+import { DocumentsSection } from '../components/DocumentsSection';
 import { AddNagsModal } from '../components/AddNagsModal';
 import { AccessoryWizard } from '../components/AccessoryWizard';
 import { AddCalibrationModal } from '../components/AddCalibrationModal';
@@ -635,24 +636,33 @@ export function NewClaimPage() {
           </TabsContent>
 
           <TabsContent value="parts">
-            <PartsAndInvoiceTab
-              claimIdOrRef={savedClaim?.controlNo ?? null}
-              isClaimSaved={isSaved}
-              carrierValue={savedClaim?.carrier ?? ''}
-              workshopValue={savedClaim?.workshopName ?? ''}
-              vehicleYear={savedClaim?.vehicle.year ?? null}
-              vehicleMake={savedClaim?.vehicle.make ?? ''}
-              vehicleModel={savedClaim?.vehicle.model ?? ''}
-              vehicleBodyStyle={savedClaim?.vehicle.bodyStyle ?? ''}
-              deductible={savedClaim?.deductible ?? null}
-              onItemsChanged={async () => {
-                if (savedClaim?.controlNo) {
-                  const fresh = await claimsApi.findOne(savedClaim.controlNo);
-                  setSavedClaim(fresh);
-                }
-              }}
-              parts={savedClaim?.parts ?? []}
-            />
+            <div className="flex flex-col gap-6">
+              <PartsAndInvoiceTab
+                claimIdOrRef={savedClaim?.controlNo ?? null}
+                isClaimSaved={isSaved}
+                carrierValue={savedClaim?.carrier ?? ''}
+                workshopValue={savedClaim?.workshopName ?? ''}
+                vehicleYear={savedClaim?.vehicle.year ?? null}
+                vehicleMake={savedClaim?.vehicle.make ?? ''}
+                vehicleModel={savedClaim?.vehicle.model ?? ''}
+                vehicleBodyStyle={savedClaim?.vehicle.bodyStyle ?? ''}
+                deductible={savedClaim?.deductible ?? null}
+                onItemsChanged={async () => {
+                  if (savedClaim?.controlNo) {
+                    const fresh = await claimsApi.findOne(savedClaim.controlNo);
+                    setSavedClaim(fresh);
+                  }
+                }}
+                parts={savedClaim?.parts ?? []}
+              />
+              {/* Workshop emails the invoice → CSR uploads + tags it here.
+                  Calibration row appears only when the claim has a cal line. */}
+              <DocumentsSection
+                claimIdOrRef={savedClaim?.controlNo ?? null}
+                isClaimSaved={isSaved}
+                parts={savedClaim?.parts ?? []}
+              />
+            </div>
           </TabsContent>
         </div>
       </Tabs>
@@ -957,7 +967,7 @@ function CustomerInformationSection({
         error={errors.customerPhone?.message}
         {...register('customerPhone', {
           pattern: {
-            value: /^[\d\s()+\-]{7,20}$/,
+            value: /^[\d\s()+-]{7,20}$/,
             message: 'Enter a valid phone number',
           },
         })}
