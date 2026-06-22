@@ -46,7 +46,7 @@ interface DocumentsSectionProps {
   claimIdOrRef: string | null;
   isClaimSaved: boolean;
   /** Claim parts — read only to decide if a calibration report is required. */
-  parts:        ClaimPart[];
+  parts:        readonly ClaimPart[];
 }
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10 MB — matches the backend cap
@@ -93,14 +93,23 @@ interface PendingFile {
    *  the same file. Validation errors (too big / wrong type) are NOT retryable
    *  (the same file would just fail again). */
   retryable?: boolean;
+  /** True when a rejected file is a supported doc type but wrong for the chosen
+   *  kind (e.g. a PDF tagged Photo) — show the type menu so it can be re-tagged. */
+  retaggable?: boolean;
 }
 
 /** Classify a file for upload against the chosen kind; returns an error
  *  message (+ tooBig) or null. Photo accepts images only. */
-function classify(file: File, kind?: ClaimDocumentKind): { error: string; tooBig?: boolean } | null {
+function classify(file: File, kind?: ClaimDocumentKind): { error: string; tooBig?: boolean; retaggable?: boolean } | null {
   const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
   if (!allowedExtFor(kind).includes(ext)) {
-    return { error: kind === 'PHOTO' ? 'Photos must be an image (JPG or PNG)' : 'Unsupported type — PDF, JPG, or PNG only' };
+    return {
+      error: kind === 'PHOTO' ? 'Photos must be an image (JPG or PNG)' : 'Unsupported type — PDF, JPG, or PNG only',
+      // Re-taggable when it IS a supported doc type but wrong for THIS kind
+      // (e.g. a PDF tagged Photo) — a different type would accept it, so offer
+      // the type menu instead of forcing discard + re-add.
+      retaggable: ALLOWED_EXT.includes(ext),
+    };
   }
   if (file.size > MAX_BYTES) return { error: `${formatBytes(file.size)} — over the 10 MB limit.`, tooBig: true };
   return null;
@@ -115,6 +124,9 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
   const abortersRef = useRef<Map<string, AbortController>>(new Map());
   /** Set when a tile is clicked, so the shared file input knows the chosen kind. */
   const pendingKindRef = useRef<ClaimDocumentKind | null>(null);
+  /** False after unmount — guards an async upload continuation from firing a
+   *  stray toast/setState on a dead instance (e.g. it resolves as the claim switches). */
+  const mountedRef = useRef(true);
 
   const [docs, setDocs]           = useState<ClaimDocument[]>([]);
   const [loading, setLoading]     = useState(false);
@@ -126,7 +138,8 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
   const reloadDocs = async () => {
     if (!claimIdOrRef) return;
     try {
-      setDocs(await claimsApi.listDocuments(claimIdOrRef));
+      const d = await claimsApi.listDocuments(claimIdOrRef);
+      if (mountedRef.current) setDocs(d);
     } catch {
       // A refresh failure leaves the prior list; the row already POSTed fine.
     }
@@ -154,12 +167,17 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
     return () => { ignore = true; };
   }, [isClaimSaved, claimIdOrRef]);
 
-  // Abort any in-flight uploads on unmount (e.g. claim switch — the section is
-  // keyed on the claim). Aborted uploads reject AbortError, which runUpload
-  // swallows, so no stray toast/setState fires on the dead instance.
+  // On unmount (e.g. claim switch — the section is keyed on the claim): abort
+  // in-flight uploads (they reject AbortError, which runUpload swallows) AND flip
+  // mountedRef so a just-resolved upload's continuation can't fire a stray
+  // toast/setState on the dead instance.
   useEffect(() => {
     const aborters = abortersRef.current;
-    return () => { aborters.forEach((c) => c.abort()); aborters.clear(); };
+    return () => {
+      mountedRef.current = false;
+      aborters.forEach((c) => c.abort());
+      aborters.clear();
+    };
   }, []);
 
   // ── Upload pipeline ────────────────────────────────────────────────────────
@@ -179,12 +197,15 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
         controller.signal,
       );
       abortersRef.current.delete(localId);
+      if (!mountedRef.current) return; // unmounted mid-upload — no stray toast/setState
       setPending((prev) => prev.filter((p) => p.localId !== localId));
       await reloadDocs();
+      if (!mountedRef.current) return;
       toast.success(`${file.name} uploaded & tagged`);
     } catch (err) {
       abortersRef.current.delete(localId);
       if (err instanceof Error && err.name === 'AbortError') return; // canceled — row already removed
+      if (!mountedRef.current) return; // unmounted mid-upload
       const message = err instanceof Error ? err.message : 'Upload failed';
       setPending((prev) => prev.map((p) =>
         p.localId === localId ? { ...p, status: 'error', error: message, tooBig: false, retryable: true } : p,
@@ -201,7 +222,7 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
       const bad = classify(file, kind);
       // Carry the chosen `kind` even onto a rejected row, so "Choose a smaller
       // file" can re-apply it to the replacement (don't lose a tile pre-pick).
-      if (bad) return { localId: nextLocalId(), file, status: 'error', progress: 0, error: bad.error, tooBig: bad.tooBig, kind };
+      if (bad) return { localId: nextLocalId(), file, status: 'error', progress: 0, error: bad.error, tooBig: bad.tooBig, retaggable: bad.retaggable, kind };
       return { localId: nextLocalId(), file, status: kind ? 'uploading' : 'staged', progress: 0, kind };
     });
     setPending((prev) => [...prev, ...fresh]);
@@ -359,6 +380,7 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
           compact "+ Add document" bar once files exist. The whole block is a
           drop target (drag-onto-area → prompt type on the row). */}
       <div
+        data-testid="documents-drop-area"
         onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
         onDragLeave={() => setDragging(false)}
         onDrop={handleAreaDrop}
@@ -592,8 +614,9 @@ function PendingRow({
         )}
       </div>
 
-      {/* Drag-landed (untyped) row → pick a type to save. */}
-      {entry.status === 'staged' && <KindMenu onPick={onPickKind} />}
+      {/* Pick a type: an untyped drag-landed row, OR a wrong-type-for-kind row
+          that another type would accept (e.g. a PDF tagged Photo). */}
+      {(entry.status === 'staged' || (entry.status === 'error' && entry.retaggable)) && <KindMenu onPick={onPickKind} />}
 
       {/* Retry a tagged upload that FAILED (network/500) — the File is still in
           memory. Not shown for validation errors (too big / wrong type). */}

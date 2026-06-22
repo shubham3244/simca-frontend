@@ -17,8 +17,10 @@ interface GenerateInvoiceModalProps {
   onClose:      () => void;
   claimIdOrRef: string;
   /** Claim parts — used only to decide if a calibration report is also a
-   *  required document for the soft-warn (a non-CAL-NONE CALIBRATION line). */
-  parts:        ClaimPart[];
+   *  required document for the soft-warn (a non-CAL-NONE CALIBRATION line).
+   *  Read-only: the modal only scans it, and the caller (PartsAndInvoiceTab)
+   *  holds a ReadonlyArray. */
+  parts:        readonly ClaimPart[];
   /** Called after a successful generate so the host refreshes claim +
    *  totals (status flips to INVOICED server-side). */
   onGenerated:  (invoice: GeneratedInvoice) => void;

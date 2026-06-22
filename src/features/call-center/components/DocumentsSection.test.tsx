@@ -21,9 +21,11 @@ vi.mock('../api/claims.api', async () => {
 });
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+import { toast } from 'sonner';
 import { claimsApi, type ClaimDocument } from '../api/claims.api';
 const mockList   = vi.mocked(claimsApi.listDocuments);
 const mockUpload = vi.mocked(claimsApi.uploadDocument);
+const toastError = vi.mocked(toast.error);
 
 function part(overrides: Partial<ClaimPart>): ClaimPart {
   return {
@@ -175,13 +177,44 @@ describe('DocumentsSection', () => {
     },
   );
 
-  it('rejects a PDF dropped on the Photo tile — a photo must be an image', async () => {
+  it('rejects a PDF on the Photo tile, then allows one-click re-tag to a doc type (not a dead-end)', async () => {
+    const user = userEvent.setup();
     renderSection({ claimIdOrRef: 'WC-P', isClaimSaved: true, parts: [GLASS] });
     await waitFor(() => expect(mockList).toHaveBeenCalledWith('WC-P'));
     const pdf = new File(['x'], 'doc.pdf', { type: 'application/pdf' });
     fireEvent.drop(screen.getByRole('button', { name: /photo/i }), { dataTransfer: { files: [pdf] } });
     expect(await screen.findByText(/photos must be an image/i)).toBeInTheDocument();
     expect(mockUpload).not.toHaveBeenCalled();
+
+    // The rejected row offers the type menu (re-tag), so it's not a dead-end:
+    // pick a doc type the PDF is valid for → it uploads.
+    const saved: ClaimDocument = {
+      id: 'd', name: 'doc.pdf', kind: 'INVOICE_ANNEXURE',
+      mimeType: 'application/pdf', sizeBytes: 1, uploadedAt: '2026-06-22T00:00:00.000Z', uploadedBy: null,
+    };
+    mockUpload.mockResolvedValueOnce(saved);
+    mockList.mockResolvedValueOnce([saved]);
+    await user.click(screen.getByRole('button', { name: /pick type to save/i }));
+    await user.click(screen.getByRole('menuitem', { name: /invoice \/ annexure/i }));
+    await waitFor(() =>
+      expect(mockUpload).toHaveBeenCalledWith('WC-P', pdf, 'INVOICE_ANNEXURE', expect.any(Function), expect.anything()),
+    );
+  });
+
+  it('drag-onto-area then tagging Photo on a PDF toasts and KEEPS the row staged (not a dead-end)', async () => {
+    const user = userEvent.setup();
+    renderSection({ claimIdOrRef: 'WC-A', isClaimSaved: true, parts: [GLASS] });
+    await waitFor(() => expect(mockList).toHaveBeenCalledWith('WC-A'));
+    const pdf = new File(['x'], 'doc.pdf', { type: 'application/pdf' });
+    fireEvent.drop(screen.getByTestId('documents-drop-area'), { dataTransfer: { files: [pdf] } });
+    expect(await screen.findByText(/pick a type to save/i)).toBeInTheDocument();
+
+    // Tagging it Photo (wrong for a PDF) toasts and leaves it staged for another pick.
+    await user.click(screen.getByRole('button', { name: /pick type to save/i }));
+    await user.click(screen.getByRole('menuitem', { name: /^photo$/i }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/photos must be an image/i)));
+    expect(mockUpload).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /pick type to save/i })).toBeInTheDocument();
   });
 
   it('hides the checklist once the invoice is uploaded (no calibration needed) and shows the uploader name', async () => {
