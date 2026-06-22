@@ -191,17 +191,20 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
     const controller = new AbortController();
     abortersRef.current.set(localId, controller);
     try {
-      await claimsApi.uploadDocument(
+      const saved = await claimsApi.uploadDocument(
         claimIdOrRef, file, kind,
         (pct) => setPending((prev) => prev.map((p) => (p.localId === localId ? { ...p, progress: pct } : p))),
         controller.signal,
       );
       abortersRef.current.delete(localId);
       if (!mountedRef.current) return; // unmounted mid-upload — no stray toast/setState
+      // Optimistic: drop the uploading row + show the saved one immediately, so
+      // the file appears even if the background list-refresh fails (e.g. a
+      // backend blip). reloadDocs() reconciles best-effort, not blocking.
       setPending((prev) => prev.filter((p) => p.localId !== localId));
-      await reloadDocs();
-      if (!mountedRef.current) return;
+      setDocs((prev) => (prev.some((d) => d.id === saved.id) ? prev : [...prev, saved]));
       toast.success(`${file.name} uploaded & tagged`);
+      void reloadDocs();
     } catch (err) {
       abortersRef.current.delete(localId);
       if (err instanceof Error && err.name === 'AbortError') return; // canceled — row already removed
@@ -298,8 +301,10 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
     if (!ok) return;
     try {
       await claimsApi.deleteDocument(claimIdOrRef, doc.id);
-      await reloadDocs();
+      // Optimistic: drop it now so it disappears even if the list-refresh fails.
+      setDocs((prev) => prev.filter((d) => d.id !== doc.id));
       toast.success(`${doc.name} removed`);
+      void reloadDocs();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Delete failed');
     }

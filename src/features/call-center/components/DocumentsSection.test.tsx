@@ -25,6 +25,7 @@ import { toast } from 'sonner';
 import { claimsApi, type ClaimDocument } from '../api/claims.api';
 const mockList   = vi.mocked(claimsApi.listDocuments);
 const mockUpload = vi.mocked(claimsApi.uploadDocument);
+const mockDelete = vi.mocked(claimsApi.deleteDocument);
 const toastError = vi.mocked(toast.error);
 
 function part(overrides: Partial<ClaimPart>): ClaimPart {
@@ -215,6 +216,22 @@ describe('DocumentsSection', () => {
     await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/photos must be an image/i)));
     expect(mockUpload).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /pick type to save/i })).toBeInTheDocument();
+  });
+
+  it('removes a deleted file immediately (optimistic) — does not wait on the list refresh', async () => {
+    const user = userEvent.setup();
+    const doc: ClaimDocument = {
+      id: 'd1', name: 'inv.pdf', kind: 'INVOICE_ANNEXURE',
+      mimeType: 'application/pdf', sizeBytes: 1, uploadedAt: '2026-06-22T09:00:00.000Z', uploadedBy: null,
+    };
+    mockList.mockResolvedValueOnce([doc]); // initial load has it; beforeEach default [] covers the refresh
+    mockDelete.mockResolvedValue(undefined);
+    renderSection({ claimIdOrRef: 'WC-D', isClaimSaved: true, parts: [GLASS] });
+    expect(await screen.findByText('inv.pdf')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /delete inv\.pdf/i }));
+    await user.click(await screen.findByRole('button', { name: /^delete$/i })); // confirm dialog
+    await waitFor(() => expect(screen.queryByText('inv.pdf')).not.toBeInTheDocument());
   });
 
   it('hides the checklist once the invoice is uploaded (no calibration needed) and shows the uploader name', async () => {
