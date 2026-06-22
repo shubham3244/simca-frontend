@@ -656,8 +656,11 @@ export function NewClaimPage() {
                 parts={savedClaim?.parts ?? []}
               />
               {/* Workshop emails the invoice → CSR uploads + tags it here.
-                  Calibration row appears only when the claim has a cal line. */}
+                  Calibration row appears only when the claim has a cal line.
+                  Keyed on the claim so a claim switch remounts it (no stale
+                  documents from a previously-viewed claim). */}
               <DocumentsSection
+                key={savedClaim?.controlNo ?? 'unsaved'}
                 claimIdOrRef={savedClaim?.controlNo ?? null}
                 isClaimSaved={isSaved}
                 parts={savedClaim?.parts ?? []}

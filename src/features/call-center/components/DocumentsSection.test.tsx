@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { DocumentsSection } from './DocumentsSection';
 import { ConfirmProvider } from '../../../components/ui/ConfirmDialog';
 import type { ClaimPart } from '../types/claim-detail.types';
@@ -21,7 +22,8 @@ vi.mock('../api/claims.api', async () => {
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { claimsApi, type ClaimDocument } from '../api/claims.api';
-const mockList = vi.mocked(claimsApi.listDocuments);
+const mockList   = vi.mocked(claimsApi.listDocuments);
+const mockUpload = vi.mocked(claimsApi.uploadDocument);
 
 function part(overrides: Partial<ClaimPart>): ClaimPart {
   return {
@@ -72,6 +74,37 @@ describe('DocumentsSection', () => {
     renderSection({ claimIdOrRef: 'WC-3', isClaimSaved: true, parts: [GLASS, CAL_NONE] });
     expect(await screen.findByText('Shop invoice')).toBeInTheDocument();
     expect(screen.queryByText('Calibration report')).not.toBeInTheDocument();
+  });
+
+  it('lets the CSR retry a failed upload with the same kind — no re-stage', async () => {
+    const user = userEvent.setup();
+    renderSection({ claimIdOrRef: 'WC-9', isClaimSaved: true, parts: [GLASS] });
+    await waitFor(() => expect(mockList).toHaveBeenCalledWith('WC-9'));
+
+    // Stage a file via the (hidden) input, then tag it — first POST fails.
+    const file = new File(['x'], 'shop_invoice.pdf', { type: 'application/pdf' });
+    await user.upload(screen.getByLabelText('Upload claim document'), file);
+    mockUpload.mockRejectedValueOnce(new Error('Network error during upload'));
+    await user.click(screen.getByRole('button', { name: /pick type to save/i }));
+    await user.click(screen.getByRole('menuitem', { name: /invoice \/ annexure/i }));
+
+    // Error row + a Retry affordance (NOT a dead-end).
+    expect(await screen.findByText(/network error during upload/i)).toBeInTheDocument();
+    const retry = await screen.findByRole('button', { name: /retry/i });
+
+    // Retry re-POSTs with the SAME kind and the list refreshes to the saved row.
+    const saved: ClaimDocument = {
+      id: 'd9', name: 'shop_invoice.pdf', kind: 'INVOICE_ANNEXURE',
+      mimeType: 'application/pdf', sizeBytes: 1, uploadedAt: '2026-06-22T09:00:00.000Z', uploadedBy: null,
+    };
+    mockUpload.mockResolvedValueOnce(saved);
+    mockList.mockResolvedValueOnce([saved]);
+    await user.click(retry);
+
+    await waitFor(() =>
+      expect(mockUpload).toHaveBeenLastCalledWith('WC-9', file, 'INVOICE_ANNEXURE', expect.any(Function)),
+    );
+    expect(await screen.findByText('shop_invoice.pdf')).toBeInTheDocument();
   });
 
   it('hides the checklist once the invoice is uploaded (no calibration needed) and shows the uploader name', async () => {

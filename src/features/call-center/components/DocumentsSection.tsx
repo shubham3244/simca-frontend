@@ -67,6 +67,9 @@ interface StagedFile {
   file:     File;
   status:   'staged' | 'uploading' | 'error';
   progress: number;
+  /** The last-picked kind — kept so an upload-failure row can retry in one
+   *  click (the staged File is still in memory). Undefined until tagged. */
+  kind?:    ClaimDocumentKind;
   /** Set when status === 'error'. */
   error?:   string;
   /** True when the error is a size overflow (offer "Choose a smaller file"). */
@@ -98,9 +101,21 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
     }
   }, [claimIdOrRef]);
 
+  // Initial / claim-switch load. The `ignore` flag drops a late-resolving
+  // response so an old claim's documents can't clobber the current claim's.
+  // (The parent also keys this component on the claim, which remounts it on a
+  // switch — belt and suspenders against the cross-claim race.)
   useEffect(() => {
-    if (isClaimSaved && claimIdOrRef) void loadDocs();
-  }, [isClaimSaved, claimIdOrRef, loadDocs]);
+    if (!isClaimSaved || !claimIdOrRef) return;
+    let ignore = false;
+    setLoading(true);
+    setLoadError(null);
+    claimsApi.listDocuments(claimIdOrRef)
+      .then((d) => { if (!ignore) setDocs(d); })
+      .catch((err) => { if (!ignore) setLoadError(err instanceof Error ? err.message : 'Failed to load documents'); })
+      .finally(() => { if (!ignore) setLoading(false); });
+    return () => { ignore = true; };
+  }, [isClaimSaved, claimIdOrRef]);
 
   // ── Staging (option c: hold client-side, tag, then POST) ───────────────────
   const stageFiles = (files: File[]) => {
@@ -141,7 +156,7 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
     if (!entry) return;
 
     setStaged((prev) => prev.map((s) =>
-      s.localId === localId ? { ...s, status: 'uploading', progress: 0, error: undefined } : s,
+      s.localId === localId ? { ...s, status: 'uploading', progress: 0, error: undefined, kind } : s,
     ));
     try {
       await claimsApi.uploadDocument(claimIdOrRef, entry.file, kind, (pct) => {
@@ -264,6 +279,7 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
       <div
         role="button"
         tabIndex={0}
+        aria-label="Upload a document — PDF, JPG or PNG, up to 10 MB each"
         onClick={() => inputRef.current?.click()}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inputRef.current?.click(); }
@@ -284,11 +300,11 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
           <span className="text-primary underline">browse</span>
         </p>
         <p className="mt-1 text-xs text-muted-foreground">PDF, JPG, PNG · up to 10 MB each · multiple files OK</p>
-        <input ref={inputRef} type="file" accept={ACCEPT} multiple onChange={handleInputChange} className="hidden" />
+        <input ref={inputRef} type="file" accept={ACCEPT} multiple onChange={handleInputChange} className="hidden" aria-label="Upload claim document" tabIndex={-1} />
       </div>
 
       {/* Load error */}
-      {loadError && <p className="mt-3 text-sm text-destructive">{loadError}</p>}
+      {loadError && <p role="alert" className="mt-3 text-sm text-destructive">{loadError}</p>}
 
       {/* Staged rows (uploading / error / awaiting tag) */}
       {staged.length > 0 && (
@@ -299,7 +315,7 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
               entry={s}
               onPickKind={(k) => void saveStaged(s.localId, k)}
               onDiscard={() => discardStaged(s.localId)}
-              onChooseSmaller={() => inputRef.current?.click()}
+              onChooseSmaller={() => { discardStaged(s.localId); inputRef.current?.click(); }}
             />
           ))}
         </ul>
@@ -448,7 +464,7 @@ function StagedRow({
             <ProgressBar value={entry.progress} className="mt-1.5 h-1.5" ariaLabel="Upload progress" />
           </>
         ) : isError ? (
-          <p className="text-xs text-destructive">
+          <p role="alert" className="text-xs text-destructive">
             {entry.error}
             {entry.tooBig && (
               <button type="button" onClick={onChooseSmaller} className="ml-1 font-medium underline">
@@ -462,6 +478,18 @@ function StagedRow({
       </div>
 
       {entry.status === 'staged' && <KindMenu onPick={onPickKind} />}
+
+      {/* Retry an upload that failed AFTER it was tagged — the File is still
+          staged in memory, so re-fire the POST with the same kind in one click. */}
+      {isError && entry.kind && (
+        <button
+          type="button"
+          onClick={() => { if (entry.kind) onPickKind(entry.kind); }}
+          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-accent"
+        >
+          <RetryIcon /> Retry
+        </button>
+      )}
 
       {entry.status !== 'uploading' && (
         <IconButton label="Discard" onClick={onDiscard}><XIcon /></IconButton>
@@ -479,14 +507,21 @@ function KindMenu({ onPick }: { onPick: (k: ClaimDocumentKind) => void }) {
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
     document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [open]);
 
   return (
     <div ref={ref} className="relative">
       <button
         type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700 hover:bg-amber-100"
       >
@@ -495,13 +530,14 @@ function KindMenu({ onPick }: { onPick: (k: ClaimDocumentKind) => void }) {
         <ChevronIcon />
       </button>
       {open && (
-        <div className="absolute right-0 z-10 mt-1 w-44 overflow-hidden rounded-md border border-border bg-background py-1 shadow-lg">
+        <div role="menu" className="absolute right-0 z-10 mt-1 w-44 overflow-hidden rounded-md border border-border bg-background py-1 shadow-lg">
           {CLAIM_DOCUMENT_KINDS.map((k) => {
             const meta = KIND_META[k];
             return (
               <button
                 key={k}
                 type="button"
+                role="menuitem"
                 onClick={() => { setOpen(false); onPick(k); }}
                 className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs hover:bg-accent"
               >
@@ -588,6 +624,9 @@ function InfoIcon() {
 }
 function ChevronIcon() {
   return <svg className="size-3.5" {...svgBase}><polyline points="6 9 12 15 18 9" /></svg>;
+}
+function RetryIcon() {
+  return <svg className="size-3.5" {...svgBase}><polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" /></svg>;
 }
 function UserIcon() {
   return <svg className="inline size-3" {...svgBase}><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>;

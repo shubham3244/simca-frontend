@@ -550,6 +550,10 @@ export const claimsApi = {
         }
       };
       xhr.onerror = () => reject(new Error('Network error during upload'));
+      // Bound a silently stalled connection (flaky workshop/ngrok links) — the
+      // staged row's catch flips it back to 'error', which re-enables Retry.
+      xhr.timeout = 60_000;
+      xhr.ontimeout = () => reject(new Error('Upload timed out — check your connection and retry'));
 
       const form = new FormData();
       form.append('file', file);
