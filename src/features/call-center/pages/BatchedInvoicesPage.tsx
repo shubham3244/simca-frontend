@@ -188,8 +188,11 @@ const EXPORT_COLUMNS: (keyof ExportRow)[] = [
 
 function toCsv(rows: ExportRow[]): string {
   const esc = (v: unknown) => {
-    const s = String(v ?? '');
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    let s = String(v ?? '');
+    // Formula-injection guard — finance opens this raw CSV in Excel, and
+    // customer/shop names are free text. Neutralise leading =, +, -, @, tab, CR.
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const header = EXPORT_COLUMNS.join(',');
   const body = rows.map((r) => EXPORT_COLUMNS.map((c) => esc(r[c])).join(',')).join('\n');
