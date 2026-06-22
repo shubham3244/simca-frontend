@@ -55,6 +55,15 @@ describe('GenerateInvoiceModal — soft-warn gate', () => {
     expect(screen.getByText(/this claim has a calibration line/i)).toBeInTheDocument();
   });
 
+  it('suppresses the warning entirely if the document list fails to load (no false alarm)', async () => {
+    mockList.mockRejectedValue(new Error('boom'));
+    open([GLASS]);
+    await waitFor(() => expect(mockList).toHaveBeenCalled());
+    // docsLoaded stays false on failure → no banner (and Generate still works).
+    expect(screen.queryByText(/doesn't have all the documents/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^generate$/i })).toBeEnabled();
+  });
+
   it('shows no warning once the invoice is uploaded (no calibration needed)', async () => {
     mockList.mockResolvedValue([
       { id: 'd1', name: 'i.pdf', kind: 'INVOICE_ANNEXURE', mimeType: 'application/pdf', sizeBytes: 1, uploadedAt: '2026-06-22T00:00:00.000Z', uploadedBy: null },

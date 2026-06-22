@@ -65,6 +65,9 @@ export function GenerateInvoiceModal({
   const [autoAdminFeeKind, setAutoAdminFeeKind] = useState<'REPLACE' | 'REPAIR' | 'NONE'>('NONE');
   /** Documents on the claim — drives the soft-warn for missing required docs. */
   const [docs, setDocs] = useState<ClaimDocument[]>([]);
+  /** Only warn AFTER the list has actually loaded — avoids a false "invoice
+   *  missing" flash on open, and suppresses the warn entirely if the fetch fails. */
+  const [docsLoaded, setDocsLoaded] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -76,6 +79,7 @@ export function GenerateInvoiceModal({
     setAutoAdminFee(null);
     setAutoAdminFeeKind('NONE');
     setDocs([]);
+    setDocsLoaded(false);
     let aborted = false;
     claimsApi.getPricingPreview(claimIdOrRef).then((preview) => {
       if (aborted) return;
@@ -90,8 +94,8 @@ export function GenerateInvoiceModal({
       // modal just can't display the rate up front.
     });
     claimsApi.listDocuments(claimIdOrRef)
-      .then((d) => { if (!aborted) setDocs(d); })
-      .catch(() => { /* doc list unavailable — skip the soft-warn rather than block */ });
+      .then((d) => { if (!aborted) { setDocs(d); setDocsLoaded(true); } })
+      .catch(() => { /* doc list unavailable — docsLoaded stays false → skip the soft-warn rather than block */ });
     return () => { aborted = true; };
   }, [isOpen, claimIdOrRef]);
 
@@ -152,7 +156,7 @@ export function GenerateInvoiceModal({
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-5">
         {/* Soft-warn — nudges, never blocks (the Generate button still works).
             The document may legitimately arrive after invoicing. */}
-        {missingDocs.length > 0 && (
+        {docsLoaded && missingDocs.length > 0 && (
           <div role="alert" className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-amber-900">
             <svg className="mt-0.5 size-4 shrink-0 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />

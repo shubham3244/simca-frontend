@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DocumentsSection } from './DocumentsSection';
 import { ConfirmProvider } from '../../../components/ui/ConfirmDialog';
@@ -131,6 +131,57 @@ describe('DocumentsSection', () => {
     // Pre-pick means no "pick a type to save" staged step.
     expect(screen.queryByRole('button', { name: /pick type to save/i })).not.toBeInTheDocument();
     expect(await screen.findByText('inv.pdf')).toBeInTheDocument();
+  });
+
+  // The oversize→"Choose a smaller file" recovery must keep WHICHEVER tile type
+  // was picked — invoice, calibration, photo, or other.
+  it.each([
+    ['Invoice / annexure', 'INVOICE_ANNEXURE'],
+    ['Calibration report', 'CALIBRATION_REPORT'],
+    ['Photo',              'PHOTO'],
+    ['Other',              'OTHER'],
+  ] as const)(
+    'error → "Choose a smaller file" keeps the "%s" type (no staged step, no Retry on a too-big file)',
+    async (tileName, kind) => {
+      const user = userEvent.setup();
+      // Photo is restricted to images, so use a type-appropriate extension.
+      const ext  = kind === 'PHOTO' ? 'jpg' : 'pdf';
+      const mime = kind === 'PHOTO' ? 'image/jpeg' : 'application/pdf';
+      renderSection({ claimIdOrRef: 'WC-8', isClaimSaved: true, parts: [GLASS] });
+      await waitFor(() => expect(mockList).toHaveBeenCalledWith('WC-8'));
+
+      // Pre-pick the type, then choose a >10 MB file → rejected (no Retry).
+      await user.click(screen.getByRole('button', { name: new RegExp(tileName, 'i') }));
+      const big = new File([new ArrayBuffer(11 * 1024 * 1024)], `big.${ext}`, { type: mime });
+      await user.upload(screen.getByLabelText('Upload claim document'), big);
+      expect(await screen.findByText(/over the 10 MB limit/i)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
+
+      // "Choose a smaller file" → the replacement keeps the SAME type (no staged step).
+      const saved: ClaimDocument = {
+        id: 'd8', name: `small.${ext}`, kind,
+        mimeType: mime, sizeBytes: 1, uploadedAt: '2026-06-22T00:00:00.000Z', uploadedBy: null,
+      };
+      mockUpload.mockResolvedValueOnce(saved);
+      mockList.mockResolvedValueOnce([saved]);
+      await user.click(screen.getByRole('button', { name: /choose a smaller file/i }));
+      const small = new File(['x'], `small.${ext}`, { type: mime });
+      await user.upload(screen.getByLabelText('Upload claim document'), small);
+
+      await waitFor(() =>
+        expect(mockUpload).toHaveBeenCalledWith('WC-8', small, kind, expect.any(Function), expect.anything()),
+      );
+      expect(screen.queryByRole('button', { name: /pick type to save/i })).not.toBeInTheDocument();
+    },
+  );
+
+  it('rejects a PDF dropped on the Photo tile — a photo must be an image', async () => {
+    renderSection({ claimIdOrRef: 'WC-P', isClaimSaved: true, parts: [GLASS] });
+    await waitFor(() => expect(mockList).toHaveBeenCalledWith('WC-P'));
+    const pdf = new File(['x'], 'doc.pdf', { type: 'application/pdf' });
+    fireEvent.drop(screen.getByRole('button', { name: /photo/i }), { dataTransfer: { files: [pdf] } });
+    expect(await screen.findByText(/photos must be an image/i)).toBeInTheDocument();
+    expect(mockUpload).not.toHaveBeenCalled();
   });
 
   it('hides the checklist once the invoice is uploaded (no calibration needed) and shows the uploader name', async () => {

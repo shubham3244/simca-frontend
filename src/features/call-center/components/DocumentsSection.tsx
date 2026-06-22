@@ -52,6 +52,12 @@ interface DocumentsSectionProps {
 const MAX_BYTES = 10 * 1024 * 1024; // 10 MB — matches the backend cap
 const ACCEPT = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png';
 const ALLOWED_EXT = ['pdf', 'jpg', 'jpeg', 'png'];
+// "Photo" means a damage/vehicle image — restrict it to images (a PDF tagged
+// "Photo" is nonsensical). Invoice/Calibration/Other keep PDF + images.
+const PHOTO_EXT = ['jpg', 'jpeg', 'png'];
+const PHOTO_ACCEPT = '.jpg,.jpeg,.png,image/jpeg,image/png';
+const allowedExtFor = (kind?: ClaimDocumentKind) => (kind === 'PHOTO' ? PHOTO_EXT : ALLOWED_EXT);
+const acceptFor = (kind?: ClaimDocumentKind) => (kind === 'PHOTO' ? PHOTO_ACCEPT : ACCEPT);
 
 const KIND_META: Record<ClaimDocumentKind, { label: string; dot: string; text: string }> = {
   INVOICE_ANNEXURE:   { label: 'Invoice / annexure', dot: 'bg-blue-500',     text: 'text-blue-700' },
@@ -83,12 +89,19 @@ interface PendingFile {
   error?:   string;
   /** True when the error is a size overflow (offer "Choose a smaller file"). */
   tooBig?:  boolean;
+  /** True only for an UPLOAD failure (network/500) — those can be retried with
+   *  the same file. Validation errors (too big / wrong type) are NOT retryable
+   *  (the same file would just fail again). */
+  retryable?: boolean;
 }
 
-/** Classify a file for upload; returns an error message (+ tooBig) or null. */
-function classify(file: File): { error: string; tooBig?: boolean } | null {
+/** Classify a file for upload against the chosen kind; returns an error
+ *  message (+ tooBig) or null. Photo accepts images only. */
+function classify(file: File, kind?: ClaimDocumentKind): { error: string; tooBig?: boolean } | null {
   const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-  if (!ALLOWED_EXT.includes(ext)) return { error: 'Unsupported type — PDF, JPG, or PNG only' };
+  if (!allowedExtFor(kind).includes(ext)) {
+    return { error: kind === 'PHOTO' ? 'Photos must be an image (JPG or PNG)' : 'Unsupported type — PDF, JPG, or PNG only' };
+  }
   if (file.size > MAX_BYTES) return { error: `${formatBytes(file.size)} — over the 10 MB limit.`, tooBig: true };
   return null;
 }
@@ -141,6 +154,14 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
     return () => { ignore = true; };
   }, [isClaimSaved, claimIdOrRef]);
 
+  // Abort any in-flight uploads on unmount (e.g. claim switch — the section is
+  // keyed on the claim). Aborted uploads reject AbortError, which runUpload
+  // swallows, so no stray toast/setState fires on the dead instance.
+  useEffect(() => {
+    const aborters = abortersRef.current;
+    return () => { aborters.forEach((c) => c.abort()); aborters.clear(); };
+  }, []);
+
   // ── Upload pipeline ────────────────────────────────────────────────────────
   /** POST one file. The file is passed explicitly (not read from state) so a
    *  freshly-added row uploads without a stale-closure read. */
@@ -166,7 +187,7 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
       if (err instanceof Error && err.name === 'AbortError') return; // canceled — row already removed
       const message = err instanceof Error ? err.message : 'Upload failed';
       setPending((prev) => prev.map((p) =>
-        p.localId === localId ? { ...p, status: 'error', error: message, tooBig: false } : p,
+        p.localId === localId ? { ...p, status: 'error', error: message, tooBig: false, retryable: true } : p,
       ));
       toast.error(message);
     }
@@ -177,8 +198,10 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
   const addFiles = (files: File[], kind?: ClaimDocumentKind) => {
     if (files.length === 0) return;
     const fresh: PendingFile[] = files.map((file) => {
-      const bad = classify(file);
-      if (bad) return { localId: nextLocalId(), file, status: 'error', progress: 0, error: bad.error, tooBig: bad.tooBig };
+      const bad = classify(file, kind);
+      // Carry the chosen `kind` even onto a rejected row, so "Choose a smaller
+      // file" can re-apply it to the replacement (don't lose a tile pre-pick).
+      if (bad) return { localId: nextLocalId(), file, status: 'error', progress: 0, error: bad.error, tooBig: bad.tooBig, kind };
       return { localId: nextLocalId(), file, status: kind ? 'uploading' : 'staged', progress: 0, kind };
     });
     setPending((prev) => [...prev, ...fresh]);
@@ -195,6 +218,8 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
 
   const onTile = (kind: ClaimDocumentKind) => {
     pendingKindRef.current = kind;
+    // Restrict the OS picker per type (Photo → images only) right before open.
+    if (inputRef.current) inputRef.current.accept = acceptFor(kind);
     inputRef.current?.click();
   };
 
@@ -220,10 +245,15 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
     discard(localId);
   };
 
-  /** Pick a kind on a drag-landed row, or retry a failed row — both POST. */
+  /** Pick a kind on a drag-landed row, or retry a failed row — both POST.
+   *  Re-validates against the chosen kind (e.g. a PDF can't be tagged Photo);
+   *  on mismatch it toasts and keeps the row so another type can be picked. */
   const pickKindAndUpload = (localId: string, kind: ClaimDocumentKind) => {
     const entry = pending.find((p) => p.localId === localId);
-    if (entry) void runUpload(localId, kind, entry.file);
+    if (!entry) return;
+    const bad = classify(entry.file, kind);
+    if (bad) { toast.error(bad.error); return; }
+    void runUpload(localId, kind, entry.file);
   };
 
   const handleDownload = async (doc: ClaimDocument) => {
@@ -394,7 +424,14 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
               onPickKind={(k) => pickKindAndUpload(p.localId, k)}
               onCancel={() => cancelUpload(p.localId)}
               onDiscard={() => discard(p.localId)}
-              onChooseSmaller={() => { discard(p.localId); inputRef.current?.click(); }}
+              onChooseSmaller={() => {
+                // Re-apply the original tile type (and its accept filter) so the
+                // replacement keeps it.
+                pendingKindRef.current = p.kind ?? null;
+                if (inputRef.current) inputRef.current.accept = acceptFor(p.kind);
+                discard(p.localId);
+                inputRef.current?.click();
+              }}
             />
           ))}
         </ul>
@@ -558,8 +595,9 @@ function PendingRow({
       {/* Drag-landed (untyped) row → pick a type to save. */}
       {entry.status === 'staged' && <KindMenu onPick={onPickKind} />}
 
-      {/* Retry a tagged upload that failed — the File is still in memory. */}
-      {isError && entry.kind && (
+      {/* Retry a tagged upload that FAILED (network/500) — the File is still in
+          memory. Not shown for validation errors (too big / wrong type). */}
+      {isError && entry.retryable && entry.kind && (
         <button
           type="button"
           onClick={() => { if (entry.kind) onPickKind(entry.kind); }}
@@ -617,7 +655,7 @@ function KindMenu({ onPick }: { onPick: (k: ClaimDocumentKind) => void }) {
                 type="button"
                 role="menuitem"
                 onClick={() => { setOpen(false); onPick(k); }}
-                className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs hover:bg-accent"
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs hover:bg-accent focus:bg-accent focus:outline-none"
               >
                 <span className={cn('size-1.5 rounded-full', meta.dot)} />
                 <span className={meta.text}>{meta.label}</span>
