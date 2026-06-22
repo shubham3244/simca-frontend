@@ -18,6 +18,16 @@ export interface MeResponse {
   user: User;
 }
 
+export interface ForgotPasswordRequest {
+  email: string;
+  portal: Portal;
+}
+
+export interface ResetPasswordRequest {
+  token: string;
+  newPassword: string;
+}
+
 const realAuthApi = {
   login(payload: LoginRequest) {
     return apiClient.post<LoginResponse>('/auth/login', payload);
@@ -27,6 +37,12 @@ const realAuthApi = {
   },
   me() {
     return apiClient.get<MeResponse>('/auth/me');
+  },
+  requestPasswordReset(payload: ForgotPasswordRequest) {
+    return apiClient.post<void>('/auth/forgot-password', payload);
+  },
+  resetPassword(payload: ResetPasswordRequest) {
+    return apiClient.post<void>('/auth/reset-password', payload);
   },
 };
 

@@ -7,6 +7,7 @@ export function CallCenterLoginPage() {
       portalLabel="Call Center Portal"
       portalTagline="Manage customer claims, track SLA metrics, and coordinate between workshops, customers, and carriers."
       portalPathPrefix="/call-center"
+      forgotPasswordPath="/call-center/forgot-password"
     />
   );
 }

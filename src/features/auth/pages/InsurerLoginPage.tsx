@@ -7,6 +7,7 @@ export function InsurerLoginPage() {
       portalLabel="Insurer Portal"
       portalTagline="Review claims, approve payments, and audit financial activity across the network."
       portalPathPrefix="/insurer"
+      forgotPasswordPath="/insurer/forgot-password"
     />
   );
 }

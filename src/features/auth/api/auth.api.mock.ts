@@ -1,11 +1,15 @@
 import type {
+  ForgotPasswordRequest,
   LoginRequest,
   LoginResponse,
   MeResponse,
+  ResetPasswordRequest,
 } from './auth.api';
 import type { Portal, User, UserRole } from '../store/auth.types';
 
 const SESSION_KEY = 'simca-mock-session';
+/** Mock-only: pretend-valid reset tokens so the reset page can be demoed without BE. */
+const VALID_RESET_TOKENS = new Set<string>(['dev-reset-token', 'demo']);
 
 function delay(ms = 350) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -83,5 +87,53 @@ export const authApiMock = {
       };
     }
     return { user: JSON.parse(raw) as User };
+  },
+
+  async requestPasswordReset(payload: ForgotPasswordRequest): Promise<void> {
+    await delay();
+    // The real backend returns 200 regardless to prevent email enumeration.
+    // We still surface an obviously-bad input error so devs catch typos.
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)) {
+      throw {
+        statusCode: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Please enter a valid email address.',
+        errors: [{ field: 'email', message: 'Enter a valid email' }],
+      };
+    }
+    // eslint-disable-next-line no-console
+    console.info(
+      '[mock] password reset requested for',
+      payload.email,
+      '— pretend email link: /' +
+        payload.portal.toLowerCase().replace('_', '-') +
+        '/reset-password?token=dev-reset-token',
+    );
+  },
+
+  async resetPassword(payload: ResetPasswordRequest): Promise<void> {
+    await delay();
+    if (!VALID_RESET_TOKENS.has(payload.token)) {
+      throw {
+        statusCode: 410,
+        code: 'TOKEN_EXPIRED',
+        message: 'This reset link is invalid or has expired. Request a new one.',
+      };
+    }
+    if (payload.newPassword.length < 8) {
+      throw {
+        statusCode: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Password is too short.',
+        errors: [
+          {
+            field: 'newPassword',
+            message: 'Password must be at least 8 characters',
+          },
+        ],
+      };
+    }
+    // eslint-disable-next-line no-console
+    console.info('[mock] password reset succeeded for token', payload.token);
   },
 };

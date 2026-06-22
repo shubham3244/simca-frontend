@@ -7,6 +7,7 @@ export function CustomerLoginPage() {
       portalLabel="Customer Portal"
       portalTagline="Submit your windshield damage claim and track repair status — all in one place."
       portalPathPrefix="/customer"
+      forgotPasswordPath="/customer/forgot-password"
     />
   );
 }

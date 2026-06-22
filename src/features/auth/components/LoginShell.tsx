@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { TagNetworkBrand } from '../../../components/ui/TagNetworkBrand';
@@ -207,12 +207,12 @@ export function LoginShell({
               </label>
 
               {forgotPasswordPath && (
-                <a
-                  href={forgotPasswordPath}
+                <Link
+                  to={forgotPasswordPath}
                   className="font-medium text-primary hover:underline"
                 >
                   Forgot password?
-                </a>
+                </Link>
               )}
             </div>
 

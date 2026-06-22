@@ -5,9 +5,43 @@ import { CallCenterLoginPage } from '../features/auth/pages/CallCenterLoginPage'
 import { CustomerLoginPage } from '../features/auth/pages/CustomerLoginPage';
 import { InsurerLoginPage } from '../features/auth/pages/InsurerLoginPage';
 import { WorkshopLoginPage } from '../features/auth/pages/WorkshopLoginPage';
+import { ForgotPasswordPage } from '../features/auth/pages/ForgotPasswordPage';
+import { ResetPasswordPage } from '../features/auth/pages/ResetPasswordPage';
 import { RequireAnon } from './guards/RequireAnon';
 import { RequireAuth } from './guards/RequireAuth';
 import { RequireRole } from './guards/RequireRole';
+
+// ─── Per-portal password-reset config (kept here so wording stays close to routes) ──
+const PORTAL_RESET_CONFIG = {
+  callCenter: {
+    portal: 'CALL_CENTER' as const,
+    portalLabel: 'Call Center Portal',
+    portalTagline:
+      'Manage customer claims, track SLA metrics, and coordinate between workshops, customers, and carriers.',
+    loginPath: '/call-center/login',
+  },
+  customer: {
+    portal: 'CUSTOMER' as const,
+    portalLabel: 'Customer Portal',
+    portalTagline:
+      'Submit a windshield claim, track its progress, and message the team without leaving home.',
+    loginPath: '/customer/login',
+  },
+  insurer: {
+    portal: 'INSURER' as const,
+    portalLabel: 'Insurer Portal',
+    portalTagline:
+      'Review submitted claims, approve recommendations, and audit settlement decisions.',
+    loginPath: '/insurer/login',
+  },
+  workshop: {
+    portal: 'WORKSHOP' as const,
+    portalLabel: 'Workshop Portal',
+    portalTagline:
+      'Receive assigned work orders, choose parts, and submit invoices from one place.',
+    loginPath: '/workshop/login',
+  },
+};
 
 // ─── Lazy-loaded portal bundles ────────────────────────────────────────────
 
@@ -113,7 +147,8 @@ export const router = createBrowserRouter([
   // Default → Call Center login
   { path: '/', element: <Navigate to="/call-center/login" replace /> },
 
-  // Public per-portal login pages
+  // Public per-portal login + forgot-password (anon-only — a signed-in user
+  // has no reason to start a reset from the login screen).
   {
     element: <RequireAnon />,
     children: [
@@ -121,7 +156,70 @@ export const router = createBrowserRouter([
       { path: '/customer/login', element: <CustomerLoginPage /> },
       { path: '/insurer/login', element: <InsurerLoginPage /> },
       { path: '/workshop/login', element: <WorkshopLoginPage /> },
+
+      {
+        path: '/call-center/forgot-password',
+        element: <ForgotPasswordPage {...PORTAL_RESET_CONFIG.callCenter} />,
+      },
+      {
+        path: '/customer/forgot-password',
+        element: <ForgotPasswordPage {...PORTAL_RESET_CONFIG.customer} />,
+      },
+      {
+        path: '/insurer/forgot-password',
+        element: <ForgotPasswordPage {...PORTAL_RESET_CONFIG.insurer} />,
+      },
+      {
+        path: '/workshop/forgot-password',
+        element: <ForgotPasswordPage {...PORTAL_RESET_CONFIG.workshop} />,
+      },
     ],
+  },
+
+  // Reset-password pages — PUBLIC, deliberately NOT anon-gated. The one-time
+  // token from the email is the authorization, and the BE supports resetting
+  // while signed in (it revokes all sessions on success). Gating these behind
+  // RequireAnon would bounce a user who clicks the link while still logged in
+  // elsewhere straight to their dashboard, silently dropping the token.
+  {
+    path: '/call-center/reset-password',
+    element: (
+      <ResetPasswordPage
+        portalLabel={PORTAL_RESET_CONFIG.callCenter.portalLabel}
+        portalTagline={PORTAL_RESET_CONFIG.callCenter.portalTagline}
+        loginPath={PORTAL_RESET_CONFIG.callCenter.loginPath}
+      />
+    ),
+  },
+  {
+    path: '/customer/reset-password',
+    element: (
+      <ResetPasswordPage
+        portalLabel={PORTAL_RESET_CONFIG.customer.portalLabel}
+        portalTagline={PORTAL_RESET_CONFIG.customer.portalTagline}
+        loginPath={PORTAL_RESET_CONFIG.customer.loginPath}
+      />
+    ),
+  },
+  {
+    path: '/insurer/reset-password',
+    element: (
+      <ResetPasswordPage
+        portalLabel={PORTAL_RESET_CONFIG.insurer.portalLabel}
+        portalTagline={PORTAL_RESET_CONFIG.insurer.portalTagline}
+        loginPath={PORTAL_RESET_CONFIG.insurer.loginPath}
+      />
+    ),
+  },
+  {
+    path: '/workshop/reset-password',
+    element: (
+      <ResetPasswordPage
+        portalLabel={PORTAL_RESET_CONFIG.workshop.portalLabel}
+        portalTagline={PORTAL_RESET_CONFIG.workshop.portalTagline}
+        loginPath={PORTAL_RESET_CONFIG.workshop.loginPath}
+      />
+    ),
   },
 
   // Protected — Call Center
