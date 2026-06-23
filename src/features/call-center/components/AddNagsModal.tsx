@@ -516,7 +516,7 @@ export function AddNagsModal({
                         <th className="px-3 py-2 font-semibold">List</th>
                         <th className="px-3 py-2 font-semibold">Shop</th>
                         <th className="px-3 py-2 font-semibold">Insurer</th>
-                        <th className="px-3 py-2 font-semibold">Labor</th>
+                        <th className="px-3 py-2 font-semibold">Labour</th>
                         <th className="px-3 py-2 font-semibold">Action</th>
                       </tr>
                     </thead>
@@ -566,7 +566,7 @@ export function AddNagsModal({
                         <th className="px-3 py-2 font-semibold">List price</th>
                         <th className="px-3 py-2 font-semibold">Shop price</th>
                         <th className="px-3 py-2 font-semibold">Insurer price</th>
-                        <th className="px-3 py-2 font-semibold">Labor</th>
+                        <th className="px-3 py-2 font-semibold">Labour</th>
                         <th className="px-3 py-2 font-semibold">Action</th>
                       </tr>
                     </thead>
