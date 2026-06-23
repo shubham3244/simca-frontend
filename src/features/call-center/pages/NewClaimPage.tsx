@@ -1669,8 +1669,13 @@ function FormFooter({
         {isSaved ? 'Save changes' : 'Save & Continue'}
       </Button>
       <Button
-        variant={isSaved ? 'destructive' : 'outline'}
+        variant="outline"
         onClick={onCancel}
+        className={
+          isSaved
+            ? 'text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive focus-visible:ring-destructive'
+            : undefined
+        }
       >
         {isSaved ? 'Abort claim' : 'Cancel'}
       </Button>
