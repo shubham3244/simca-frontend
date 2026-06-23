@@ -1614,34 +1614,36 @@ function PartsAndInvoiceTab({
         </>
       )}
 
-      {/* Live totals — re-fetches pricing-preview on every mutation. */}
-      <TotalsPanel claimIdOrRef={claimIdOrRef} refreshKey={refreshKey} />
-
-      {/* Sprint 3 — invoice generation. One invoice per claim; the BE
-          recalculates on re-generate. Gated on having at least one line —
-          an empty invoice is never useful and would just flip the claim
-          to INVOICED with $0 totals. */}
-      <div className="flex justify-end">
-        <Button
-          onClick={() => setInvoiceOpen(true)}
-          disabled={!claimIdOrRef || parts.length === 0}
-          title={
-            !claimIdOrRef
-              ? 'Save the claim before generating an invoice'
-              : parts.length === 0
-                ? 'Add at least one part before generating an invoice'
-                : undefined
-          }
-          leftIcon={
-            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" />
-              <path d="M16 8H8M16 12H8M13 16H8" />
-            </svg>
-          }
-        >
-          Generate Invoice
-        </Button>
-      </div>
+      {/* Live totals — re-fetches pricing-preview on every mutation. The
+          Generate Invoice CTA is anchored inside the Totals card (it acts on
+          the total it produces). One invoice per claim; the BE recalculates on
+          re-generate. Gated on having ≥1 line — an empty invoice would just
+          flip the claim to INVOICED with $0 totals. */}
+      <TotalsPanel
+        claimIdOrRef={claimIdOrRef}
+        refreshKey={refreshKey}
+        action={
+          <Button
+            onClick={() => setInvoiceOpen(true)}
+            disabled={!claimIdOrRef || parts.length === 0}
+            title={
+              !claimIdOrRef
+                ? 'Save the claim before generating an invoice'
+                : parts.length === 0
+                  ? 'Add at least one part before generating an invoice'
+                  : undefined
+            }
+            leftIcon={
+              <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" />
+                <path d="M16 8H8M16 12H8M13 16H8" />
+              </svg>
+            }
+          >
+            Generate Invoice
+          </Button>
+        }
+      />
     </div>
   );
 }

@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { claimsApi, type PricingPreview } from '../api/claims.api';
 
 interface Props {
   claimIdOrRef: string | null;
   /** Caller bumps this number after every parts mutation to trigger a refetch. */
   refreshKey:   number;
+  /** Optional CTA rendered inside the card, below the totals (e.g. Generate Invoice). */
+  action?:      ReactNode;
 }
 
 function $(n: number): string {
@@ -21,7 +23,7 @@ function $(n: number): string {
  * 404 (no pricing rule configured for shop) renders a helpful message
  * rather than crashing.
  */
-export function TotalsPanel({ claimIdOrRef, refreshKey }: Props) {
+export function TotalsPanel({ claimIdOrRef, refreshKey, action }: Props) {
   const [preview, setPreview] = useState<PricingPreview | null>(null);
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState<string | null>(null);
@@ -180,6 +182,12 @@ export function TotalsPanel({ claimIdOrRef, refreshKey }: Props) {
           </>
         )}
       </dl>
+
+      {action && (
+        <div className="mt-5 flex justify-end border-t border-border pt-4">
+          {action}
+        </div>
+      )}
     </section>
   );
 }
