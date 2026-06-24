@@ -1095,29 +1095,40 @@ function VehicleInformationSection({
   const [modelsLoading, setModelsLoading] = useState(false);
   const [stylesLoading, setStylesLoading] = useState(false);
   const [vinLoading,    setVinLoading]    = useState(false);
+  // Distinguish a failed lookup (NAGS proxy 5xx / nags-api unreachable) from a
+  // genuinely empty catalog result. Without this the combobox shows "No makes
+  // for this year" on an outage, which reads as a data problem and hides that
+  // the lookup service is simply down.
+  const [makesError,  setMakesError]  = useState(false);
+  const [modelsError, setModelsError] = useState(false);
+  const [stylesError, setStylesError] = useState(false);
 
   // Makes refresh whenever the year becomes valid / changes.
   useEffect(() => {
     if (!yearValid) {
       setMakes([]);
+      setMakesError(false);
       return;
     }
     let aborted = false;
     setMakesLoading(true);
+    setMakesError(false);
     vehiclesApi
       .makes(year)
       .then((rows) => { if (!aborted) setMakes(rows); })
-      .catch(() => { if (!aborted) setMakes([]); })
+      .catch(() => { if (!aborted) { setMakes([]); setMakesError(true); } })
       .finally(() => { if (!aborted) setMakesLoading(false); });
     return () => { aborted = true; };
   }, [year, yearValid]);
 
   async function loadModels(forYear: number, forMakeId: number) {
     setModelsLoading(true);
+    setModelsError(false);
     try {
       setModels(await vehiclesApi.models(forYear, forMakeId));
     } catch {
       setModels([]);
+      setModelsError(true);
     } finally {
       setModelsLoading(false);
     }
@@ -1125,10 +1136,12 @@ function VehicleInformationSection({
 
   async function loadBodyStyles(forYear: number, forModelId: number) {
     setStylesLoading(true);
+    setStylesError(false);
     try {
       setBodyStyles(await vehiclesApi.bodyStyles(forYear, forModelId));
     } catch {
       setBodyStyles([]);
+      setStylesError(true);
     } finally {
       setStylesLoading(false);
     }
@@ -1224,7 +1237,11 @@ function VehicleInformationSection({
         value={makeText}
         options={makes}
         loading={makesLoading}
-        emptyHint={yearValid ? 'No makes for this year' : 'Enter a year first'}
+        emptyHint={
+          makesError
+            ? 'Vehicle lookup unavailable — type the make manually'
+            : yearValid ? 'No makes for this year' : 'Enter a year first'
+        }
         onChange={(text) => {
           setValue('vehicleMake', text, { shouldDirty: true });
           // Free typing invalidates the captured ids + downstream lists.
@@ -1246,7 +1263,11 @@ function VehicleInformationSection({
         value={modelText}
         options={models}
         loading={modelsLoading}
-        emptyHint={makeId ? 'No models found' : 'Select a make from the list first'}
+        emptyHint={
+          modelsError
+            ? 'Vehicle lookup unavailable — type the model manually'
+            : makeId ? 'No models found' : 'Select a make from the list first'
+        }
         onChange={(text) => {
           setValue('vehicleModel', text, { shouldDirty: true });
           setModelId(null);
@@ -1263,7 +1284,11 @@ function VehicleInformationSection({
         value={bodyText}
         options={bodyStyles}
         loading={stylesLoading}
-        emptyHint={modelId ? 'No body styles found' : 'Select a model from the list first'}
+        emptyHint={
+          stylesError
+            ? 'Vehicle lookup unavailable — type the body style manually'
+            : modelId ? 'No body styles found' : 'Select a model from the list first'
+        }
         onChange={(text) => setValue('vehicleBodyStyle', text, { shouldDirty: true })}
       />
       <div className="flex flex-col gap-1.5">
