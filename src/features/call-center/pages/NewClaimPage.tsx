@@ -1087,6 +1087,7 @@ function VehicleInformationSection({
   // manual free-text entry both keep their downstream fields usable.
   const hasMake  = (makeText  ?? '').trim() !== '';
   const hasModel = (modelText ?? '').trim() !== '';
+  const hasBody  = (bodyText  ?? '').trim() !== '';
 
   // Catalog ids captured on list-selection — they key the next cascade
   // level. Typing free text clears them (we no longer know the id).
@@ -1239,7 +1240,7 @@ function VehicleInformationSection({
       <Combobox
         label="Make"
         placeholder={yearValid ? 'Type to search makes…' : 'Enter a year first'}
-        disabled={!yearValid}
+        disabled={!yearValid && !hasMake}
         value={makeText}
         options={makes}
         loading={makesLoading}
@@ -1250,7 +1251,11 @@ function VehicleInformationSection({
         }
         onChange={(text) => {
           setValue('vehicleMake', text, { shouldDirty: true });
-          // Free typing invalidates the captured ids + downstream lists.
+          // Changing the make invalidates the model + body style below — clear
+          // their text too so a gated downstream field never shows a stale
+          // value, and reset the captured ids + option lists.
+          setValue('vehicleModel', '', { shouldDirty: true });
+          setValue('vehicleBodyStyle', '', { shouldDirty: true });
           setMakeId(null);
           setModelId(null);
           setModels([]);
@@ -1266,7 +1271,7 @@ function VehicleInformationSection({
       <Combobox
         label="Model"
         placeholder={hasMake ? 'Type to search models…' : 'Select a make first'}
-        disabled={!hasMake}
+        disabled={!hasMake && !hasModel}
         value={modelText}
         options={models}
         loading={modelsLoading}
@@ -1277,6 +1282,8 @@ function VehicleInformationSection({
         }
         onChange={(text) => {
           setValue('vehicleModel', text, { shouldDirty: true });
+          // Changing the model invalidates the body style below.
+          setValue('vehicleBodyStyle', '', { shouldDirty: true });
           setModelId(null);
           setBodyStyles([]);
         }}
@@ -1288,7 +1295,7 @@ function VehicleInformationSection({
       <Combobox
         label="Body Style"
         placeholder={hasModel ? 'Type to search body styles…' : 'Select a model first'}
-        disabled={!hasModel}
+        disabled={!hasModel && !hasBody}
         value={bodyText}
         options={bodyStyles}
         loading={stylesLoading}
