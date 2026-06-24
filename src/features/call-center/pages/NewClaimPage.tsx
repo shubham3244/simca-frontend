@@ -1082,6 +1082,11 @@ function VehicleInformationSection({
   const year      = Number(yearText);
   const yearValid =
     Number.isInteger(year) && year >= 1900 && year <= new Date().getFullYear() + 1;
+  // Cascade gating keys off the prior field's TEXT (not the captured catalog
+  // id) so edit-mode claims — which carry make/model strings but no id — and
+  // manual free-text entry both keep their downstream fields usable.
+  const hasMake  = (makeText  ?? '').trim() !== '';
+  const hasModel = (modelText ?? '').trim() !== '';
 
   // Catalog ids captured on list-selection — they key the next cascade
   // level. Typing free text clears them (we no longer know the id).
@@ -1218,7 +1223,7 @@ function VehicleInformationSection({
       <Input
         label="Year"
         type="number"
-        placeholder="2024"
+        placeholder="e.g. 2024 — enter first to load makes"
         error={errors.vehicleYear?.message}
         {...register('vehicleYear', {
           min: { value: 1900, message: 'Year must be 1900 or later' },
@@ -1234,6 +1239,7 @@ function VehicleInformationSection({
       <Combobox
         label="Make"
         placeholder={yearValid ? 'Type to search makes…' : 'Enter a year first'}
+        disabled={!yearValid}
         value={makeText}
         options={makes}
         loading={makesLoading}
@@ -1259,14 +1265,15 @@ function VehicleInformationSection({
       />
       <Combobox
         label="Model"
-        placeholder={makeId ? 'Type to search models…' : 'Select a make first'}
+        placeholder={hasMake ? 'Type to search models…' : 'Select a make first'}
+        disabled={!hasMake}
         value={modelText}
         options={models}
         loading={modelsLoading}
         emptyHint={
           modelsError
             ? 'Vehicle lookup unavailable — type the model manually'
-            : makeId ? 'No models found' : 'Select a make from the list first'
+            : makeId ? 'No models found' : 'Select a make from the list to load models'
         }
         onChange={(text) => {
           setValue('vehicleModel', text, { shouldDirty: true });
@@ -1280,14 +1287,15 @@ function VehicleInformationSection({
       />
       <Combobox
         label="Body Style"
-        placeholder={modelId ? 'Type to search body styles…' : 'Select a model first'}
+        placeholder={hasModel ? 'Type to search body styles…' : 'Select a model first'}
+        disabled={!hasModel}
         value={bodyText}
         options={bodyStyles}
         loading={stylesLoading}
         emptyHint={
           stylesError
             ? 'Vehicle lookup unavailable — type the body style manually'
-            : modelId ? 'No body styles found' : 'Select a model from the list first'
+            : modelId ? 'No body styles found' : 'Select a model from the list to load body styles'
         }
         onChange={(text) => setValue('vehicleBodyStyle', text, { shouldDirty: true })}
       />
