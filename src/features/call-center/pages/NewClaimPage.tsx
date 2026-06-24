@@ -640,6 +640,7 @@ export function NewClaimPage() {
                 statusSaving={statusSaving}
                 canEditStatus={canEditStatus}
                 register={register}
+                watch={watch}
                 errors={errors}
                 shops={shops}
                 shopsLoading={shopsLoading}
@@ -784,11 +785,13 @@ function ClaimInformationSection({
   statusSaving,
   canEditStatus,
   register,
+  watch,
   errors,
   shops,
   shopsLoading,
   lockCreationFields,
 }: RegisterProps & {
+  watch:              UseFormWatch<NewClaimFormValues>;
   controlNo:          string | undefined;
   status:             ClaimDetail['status'] | null;
   onStatusChange:     (next: ClaimDetail['status']) => void;
@@ -801,6 +804,16 @@ function ClaimInformationSection({
    *  the UI must prevent edits to keep state honest. */
   lockCreationFields: boolean;
 }) {
+  // Soft, non-blocking heuristic (Julie/Maheshwar): a BCAA policy number that
+  // does not start with "CAR" usually means the wrong carrier was selected —
+  // the root cause of wrong rates → credit + rebuild. Warn inline; never block
+  // the save (the CSR may have a legitimate exception).
+  const carrierValue = watch('carrier');
+  const policyValue  = (watch('policyNumber') ?? '').trim();
+  const bcaaPolicyWarning =
+    /bcaa/i.test(carrierValue ?? '') && policyValue !== '' && !/^car/i.test(policyValue)
+      ? 'BCAA policy numbers normally start with "CAR". Double-check the carrier selection or the policy number.'
+      : null;
   return (
     <Section title="Claim Information">
       {/* Control Number is BE-generated on save — render only when it exists
@@ -873,11 +886,16 @@ function ClaimInformationSection({
         {...register('claimNumber')}
       />
 
-      <Input
-        label="Policy Number"
-        placeholder="POL-2024-12345"
-        {...register('policyNumber')}
-      />
+      <div className="flex flex-col gap-1">
+        <Input
+          label="Policy Number"
+          placeholder="POL-2024-12345"
+          {...register('policyNumber')}
+        />
+        {bcaaPolicyWarning && (
+          <p className="text-sm text-amber-600">{bcaaPolicyWarning}</p>
+        )}
+      </div>
       <Input
         label="Effective Date"
         type="date"
