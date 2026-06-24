@@ -12,8 +12,10 @@ import { Button } from '../../../components/ui/Button';
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
+import { STATUS_ORDER, statusLabel } from '../../../components/ui/StatusBadge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/Tabs';
 import { Textarea } from '../../../components/ui/Textarea';
+import { useAppSelector } from '../../../hooks/useAppStore';
 import { useCountry } from '../../../store/country.slice';
 import {
   COUNTRIES,
@@ -243,6 +245,13 @@ export function NewClaimPage() {
   const [logsOpen, setLogsOpen]     = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [abortOpen, setAbortOpen]   = useState(false);
+  const [statusSaving, setStatusSaving] = useState(false);
+  // Manual status change is a CSR action; the BE PATCH is @Roles('CSR'), which
+  // the role hierarchy also grants MANAGER + ADMIN (but not CALL_CENTER_AGENT).
+  // Match that on the FE so an agent sees the status read-only rather than a
+  // control that would 403 on change.
+  const role = useAppSelector((s) => s.auth.user?.role) ?? null;
+  const canEditStatus = role === 'CSR' || role === 'MANAGER' || role === 'ADMIN';
   const [sendOpen, setSendOpen]     = useState(false);
   const [shops, setShops]           = useState<ShopSummary[]>([]);
   const [shopsLoading, setShopsLoading] = useState(true);
@@ -368,6 +377,23 @@ export function NewClaimPage() {
       if (!ok) return;
     }
     navigate('/call-center/claims');
+  };
+
+  // Manual status override (CSR) — immediate PATCH, no form save needed. The
+  // BE writes a claim.status_changed audit row; we refresh savedClaim so the
+  // dropdown, totals and audit log reflect the new state.
+  const handleStatusChange = async (next: ClaimDetail['status']) => {
+    if (!savedClaim || next === savedClaim.status) return;
+    setStatusSaving(true);
+    try {
+      const updated = await claimsApi.update(savedClaim.controlNo, { status: next });
+      setSavedClaim(updated);
+      toast.success(`Status changed to ${statusLabel(next)}`);
+    } catch (err) {
+      toast.error((err as { message?: string })?.message ?? 'Could not change status');
+    } finally {
+      setStatusSaving(false);
+    }
   };
 
   const handleAbortConfirm = async (note: string) => {
@@ -609,6 +635,10 @@ export function NewClaimPage() {
             >
               <ClaimInformationSection
                 controlNo={savedClaim?.controlNo}
+                status={savedClaim?.status ?? null}
+                onStatusChange={handleStatusChange}
+                statusSaving={statusSaving}
+                canEditStatus={canEditStatus}
                 register={register}
                 errors={errors}
                 shops={shops}
@@ -749,6 +779,10 @@ interface RegisterProps {
 
 function ClaimInformationSection({
   controlNo,
+  status,
+  onStatusChange,
+  statusSaving,
+  canEditStatus,
   register,
   errors,
   shops,
@@ -756,6 +790,10 @@ function ClaimInformationSection({
   lockCreationFields,
 }: RegisterProps & {
   controlNo:          string | undefined;
+  status:             ClaimDetail['status'] | null;
+  onStatusChange:     (next: ClaimDetail['status']) => void;
+  statusSaving:       boolean;
+  canEditStatus:      boolean;
   shops:              ShopSummary[];
   shopsLoading:       boolean;
   /** When true (edit mode) Source + Workshop/Shop become read-only — these
@@ -768,7 +806,24 @@ function ClaimInformationSection({
       {/* Control Number is BE-generated on save — render only when it exists
           so a draft form doesn't show a placeholder that looks like a bug. */}
       {controlNo && <ReadOnlyField label="Control Number" value={controlNo} />}
-      <ReadOnlyField label="Status" value="Open" />
+      {controlNo && status ? (
+        canEditStatus ? (
+          <Select
+            label="Status"
+            value={status}
+            disabled={statusSaving}
+            onChange={(e) => onStatusChange(e.target.value as ClaimDetail['status'])}
+          >
+            {STATUS_ORDER.map((s) => (
+              <option key={s} value={s}>{statusLabel(s)}</option>
+            ))}
+          </Select>
+        ) : (
+          <ReadOnlyField label="Status" value={statusLabel(status)} />
+        )
+      ) : (
+        <ReadOnlyField label="Status" value="Open" />
+      )}
       <Select
         label="Source"
         required

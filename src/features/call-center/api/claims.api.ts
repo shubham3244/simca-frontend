@@ -70,6 +70,9 @@ export interface CreateClaimInput {
  */
 export type UpdateClaimInput = Partial<CreateClaimInput> & {
   pendingCsrAudit?: boolean;
+  /** Manual status override (CSR). PATCHes claim.status; the BE writes a
+   *  `claim.status_changed` audit row. */
+  status?: ClaimDetail['status'];
 };
 
 function buildQuery(params: ListClaimsParams): string {
