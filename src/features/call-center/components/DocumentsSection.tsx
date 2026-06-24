@@ -47,6 +47,14 @@ interface DocumentsSectionProps {
   isClaimSaved: boolean;
   /** Claim parts — read only to decide if a calibration report is required. */
   parts:        readonly ClaimPart[];
+  /** Reports the file count + outstanding-required status up to the parent so
+   *  the Parts & Invoice tab can show a top-of-tab nudge — the required shop
+   *  invoice lives lower on the tab and must not be easy to miss. */
+  onSummaryChange?: (summary: {
+    count:            number;
+    needsInvoice:     boolean;
+    needsCalibration: boolean;
+  }) => void;
 }
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10 MB — matches the backend cap
@@ -115,7 +123,7 @@ function classify(file: File, kind?: ClaimDocumentKind): { error: string; tooBig
   return null;
 }
 
-export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: DocumentsSectionProps) {
+export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts, onSummaryChange }: DocumentsSectionProps) {
   const confirm = useConfirm();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const localIdRef = useRef(0);
@@ -332,6 +340,18 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts }: Document
 
   const isEmpty = docs.length === 0 && pending.length === 0;
   const showTiles = docs.length === 0 || addOpen;
+
+  // Report the count + outstanding-required status up so the Parts & Invoice
+  // tab can nudge for a missing shop invoice / calibration report (this card
+  // sits lower on the tab). Gated on isClaimSaved so a brand-new unsaved claim
+  // doesn't nag before uploads are even possible.
+  useEffect(() => {
+    onSummaryChange?.({
+      count:            docs.length,
+      needsInvoice:     isClaimSaved && !invoiceDone,
+      needsCalibration: isClaimSaved && needsCalibration && !calDone,
+    });
+  }, [docs.length, isClaimSaved, invoiceDone, needsCalibration, calDone, onSummaryChange]);
 
   // ── Gate: documents need a persisted claim ─────────────────────────────────
   if (!isClaimSaved || !claimIdOrRef) {

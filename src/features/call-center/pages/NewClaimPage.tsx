@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   useForm,
   type UseFormRegister,
@@ -238,6 +238,16 @@ export function NewClaimPage() {
   const confirm = useConfirm();
   const { controlNo: routeControlNo } = useParams<{ controlNo?: string }>();
   const [tab, setTab] = useState<TabValue>('info');
+  // Outstanding-required documents, reported up by DocumentsSection. Drives the
+  // top-of-tab nudge on Parts & Invoice so the mandatory shop invoice isn't
+  // missed (it lives lower on the same tab — never behind a separate tab).
+  const [docStatus, setDocStatus] = useState<{
+    count: number; needsInvoice: boolean; needsCalibration: boolean;
+  }>({ count: 0, needsInvoice: false, needsCalibration: false });
+  const handleDocSummary = useCallback(
+    (s: { count: number; needsInvoice: boolean; needsCalibration: boolean }) => setDocStatus(s),
+    [],
+  );
   // Populated by onSubmit after both POSTs succeed. While null, the page is in
   // "unsaved draft" state and the action-row buttons that require a real claim
   // (Send WO, View Logs, Print Claim) are disabled.
@@ -668,6 +678,32 @@ export function NewClaimPage() {
 
           <TabsContent value="parts">
             <div className="flex flex-col gap-6">
+              {/* Top-of-tab completion nudge — surfaces the required shop
+                  invoice / calibration report the moment the CSR opens this
+                  tab, with a jump to the upload card below. Keeps a mandatory
+                  action in view instead of hiding it behind a separate tab. */}
+              {(docStatus.needsInvoice || docStatus.needsCalibration) && (
+                <div className="flex items-center justify-between gap-3 rounded-md border border-blue-200 bg-blue-50 px-4 py-3">
+                  <p className="text-sm text-blue-900">
+                    <span className="font-semibold">Before this claim is complete:</span>{' '}
+                    {[
+                      docStatus.needsInvoice && 'shop invoice not uploaded',
+                      docStatus.needsCalibration && 'calibration report required',
+                    ].filter(Boolean).join(' · ')}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      document
+                        .getElementById('claim-documents')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    }
+                    className="shrink-0 rounded-md border border-blue-300 bg-background px-3 py-1.5 text-sm font-medium text-blue-900 hover:bg-blue-100"
+                  >
+                    Go to upload
+                  </button>
+                </div>
+              )}
               <PartsAndInvoiceTab
                 claimIdOrRef={savedClaim?.controlNo ?? null}
                 isClaimSaved={isSaved}
@@ -689,13 +725,17 @@ export function NewClaimPage() {
               {/* Workshop emails the invoice → CSR uploads + tags it here.
                   Calibration row appears only when the claim has a cal line.
                   Keyed on the claim so a claim switch remounts it (no stale
-                  documents from a previously-viewed claim). */}
-              <DocumentsSection
-                key={savedClaim?.controlNo ?? 'unsaved'}
-                claimIdOrRef={savedClaim?.controlNo ?? null}
-                isClaimSaved={isSaved}
-                parts={savedClaim?.parts ?? []}
-              />
+                  documents from a previously-viewed claim). scroll-mt clears
+                  the sticky action bar when the nudge jumps here. */}
+              <div id="claim-documents" className="scroll-mt-6">
+                <DocumentsSection
+                  key={savedClaim?.controlNo ?? 'unsaved'}
+                  claimIdOrRef={savedClaim?.controlNo ?? null}
+                  isClaimSaved={isSaved}
+                  parts={savedClaim?.parts ?? []}
+                  onSummaryChange={handleDocSummary}
+                />
+              </div>
             </div>
           </TabsContent>
         </div>
