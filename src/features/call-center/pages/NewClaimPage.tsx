@@ -12,7 +12,7 @@ import { Button } from '../../../components/ui/Button';
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
-import { STATUS_ORDER, statusLabel } from '../../../components/ui/StatusBadge';
+import { STATUS_ORDER, StatusBadge, statusLabel } from '../../../components/ui/StatusBadge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/Tabs';
 import { Textarea } from '../../../components/ui/Textarea';
 import { useAppSelector } from '../../../hooks/useAppStore';
@@ -522,9 +522,15 @@ export function NewClaimPage() {
           {isSaved ? (
             <>
               <p className="text-sm font-medium text-muted-foreground">Claim</p>
-              <h1 className="mt-1 text-3xl font-bold tracking-tight text-foreground">
-                {savedClaim!.controlNo}
-              </h1>
+              {/* Status pill inline beside the control number — at-a-glance and
+                  vertically centred (no floating caption). Refreshes live, e.g.
+                  flips to In Process the moment the work order is sent. */}
+              <div className="mt-1 flex flex-wrap items-center gap-3">
+                <h1 className="text-3xl font-bold tracking-tight text-foreground">
+                  {savedClaim!.controlNo}
+                </h1>
+                {savedClaim!.status && <StatusBadge status={savedClaim!.status} />}
+              </div>
             </>
           ) : (
             <h1 className="text-3xl font-bold tracking-tight text-foreground">New Claim</h1>
