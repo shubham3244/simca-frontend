@@ -28,6 +28,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function findMissingRequiredFields(claim: ClaimDetail): string[] {
   const missing: string[] = [];
   if (!claim.causeOfClaim?.trim())             missing.push('Cause of Claim');
+  if (!claim.lossDate)                         missing.push('Loss Date');
   if (!claim.effectiveDate)                    missing.push('Effective Date');
   if (!claim.expiryDate)                       missing.push('Expiry Date');
   if (!claim.source)                           missing.push('Source');
@@ -41,12 +42,11 @@ function findMissingRequiredFields(claim: ClaimDetail): string[] {
   if (!claim.vehicle.make?.trim())             missing.push('Vehicle Make');
   if (!claim.vehicle.model?.trim())            missing.push('Vehicle Model');
   if (!claim.vehicle.year || claim.vehicle.year === 0) missing.push('Vehicle Year');
-  // A vehicle is identified by EITHER its licence plate OR its VIN — requiring
-  // both was wrong (shops/insurers accept either). Only warn when BOTH are
-  // missing, i.e. the claim has no vehicle identifier at all.
-  if (!claim.vehicle.licensePlate?.trim() && !claim.vehicle.vin?.trim()) {
-    missing.push('License Plate Number or VIN');
-  }
+  // Legacy parity (Akash/Maheshwar 2026-06-25): BOTH plate and VIN are
+  // mandatory to proceed to the work order (VIN drives pricing; both are on the
+  // legacy required-fields list).
+  if (!claim.vehicle.licensePlate?.trim())     missing.push('License Plate Number');
+  if (!claim.vehicle.vin?.trim())              missing.push('VIN');
   // replacementCost is boolean; only "false" is fine, but we want it set.
   // ClaimDetail stores it as a boolean — there's no distinction between
   // "user said No" and "user never picked". Treating false as set.
@@ -60,7 +60,6 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, onSendComplete }: S
   const [sending, setSending]             = useState(false);
   const [faxMarking, setFaxMarking]       = useState(false);
   const [downloading, setDownloading]     = useState(false);
-  const [confirmMissing, setConfirmMissing] = useState<string[] | null>(null);
 
   useEffect(() => {
     if (!isOpen) {
@@ -69,7 +68,6 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, onSendComplete }: S
       setSending(false);
       setFaxMarking(false);
       setDownloading(false);
-      setConfirmMissing(null);
     }
   }, [isOpen]);
 
@@ -83,6 +81,12 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, onSendComplete }: S
     }
     return "The work order hasn't been sent yet.";
   })();
+
+  // Hard validation gate (Maheshwar 2026-06-25): these fields are mandatory
+  // before the work order can be sent / the claim moves to In Process. Checked
+  // against SAVED data — there is no "send anyway" bypass.
+  const missingRequired = findMissingRequiredFields(claim);
+  const blocked = missingRequired.length > 0;
 
   const proceedSend = async (recipient: string) => {
     setSending(true);
@@ -100,6 +104,7 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, onSendComplete }: S
   };
 
   const handleSend = async () => {
+    if (blocked) return; // hard-gated; Send is disabled, but guard anyway
     setEmailError(null);
     const trimmed = email.trim();
     if (!trimmed) {
@@ -110,15 +115,11 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, onSendComplete }: S
       setEmailError('Enter a valid email address');
       return;
     }
-    const missing = findMissingRequiredFields(claim);
-    if (missing.length > 0) {
-      setConfirmMissing(missing);
-      return;
-    }
     await proceedSend(trimmed);
   };
 
   const handleMarkFaxed = async () => {
+    if (blocked) return; // hard-gated
     setFaxMarking(true);
     try {
       await claimsApi.markWorkOrderFaxed(claim.controlNo);
@@ -155,37 +156,19 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, onSendComplete }: S
       maxWidth="lg"
       closeOnBackdropClick={!inFlight}
     >
-      {/* The "missing required fields" confirmation overlay. Rendered
-          inside the modal body for layout simplicity; useConfirm() would
-          stack a second Modal which feels heavy here. */}
-      {confirmMissing && (
+      {/* Hard validation gate (Maheshwar 2026-06-25): these fields are
+          mandatory before the work order can be sent / the claim moves to In
+          Process. The PDF is built from SAVED data, so they must be filled +
+          saved on the claim first — there is NO "send anyway" bypass. */}
+      {blocked && (
         <div className="border-b border-border bg-destructive/10 p-5">
-          <h3 className="text-sm font-semibold text-destructive">Missing required information</h3>
+          <h3 className="text-sm font-semibold text-destructive">Required before sending</h3>
           <p className="mt-1 text-sm text-foreground">
-            The following field{confirmMissing.length === 1 ? ' is' : 's are'} missing on this claim:
+            Fill {missingRequired.length === 1 ? 'this field' : 'these fields'} on the claim (and save) before the work order can be sent:
           </p>
-          <ul className="mt-2 list-disc pl-5 text-sm text-foreground">
-            {confirmMissing.map((f) => <li key={f}>{f}</li>)}
+          <ul className="mt-2 grid list-disc grid-cols-2 gap-x-4 gap-y-1 pl-5 text-sm text-foreground">
+            {missingRequired.map((f) => <li key={f}>{f}</li>)}
           </ul>
-          <p className="mt-2 text-sm text-muted-foreground">
-            The PDF will be generated from the saved claim — unsaved edits won't appear.
-            Continue anyway, or return to fill the fields first.
-          </p>
-          <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                setConfirmMissing(null);
-                void proceedSend(email.trim());
-              }}
-            >
-              Continue
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setConfirmMissing(null)}>
-              Return
-            </Button>
-          </div>
         </div>
       )}
 
@@ -215,7 +198,8 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, onSendComplete }: S
               variant="primary"
               size="sm"
               isLoading={sending}
-              disabled={inFlight}
+              disabled={inFlight || blocked}
+              title={blocked ? 'Fill the required fields on the claim first' : undefined}
               onClick={() => void handleSend()}
             >
               Send work order
@@ -237,7 +221,8 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, onSendComplete }: S
               variant="outline"
               size="sm"
               isLoading={faxMarking}
-              disabled={inFlight}
+              disabled={inFlight || blocked}
+              title={blocked ? 'Fill the required fields on the claim first' : undefined}
               onClick={() => void handleMarkFaxed()}
             >
               Sent by fax
