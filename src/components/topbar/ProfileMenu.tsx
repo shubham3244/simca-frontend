@@ -2,12 +2,18 @@ import { useNavigate } from 'react-router-dom';
 import { Dropdown, DropdownItem } from '../ui/Dropdown';
 import { useAppDispatch } from '../../hooks/useAppStore';
 import { logoutThunk } from '../../features/auth/store/auth.slice';
+import { LOGGING_OUT_KEY, REDIRECT_AFTER_LOGIN_KEY } from '../../router/guards/RequireAuth';
 
 export function ProfileMenu() {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
 
   const handleLogout = async () => {
+    // Mark the logout so RequireAuth doesn't capture the current page as the
+    // next login's redirect, and clear any already-stashed target — otherwise
+    // the next user to log in would land on this user's last page.
+    sessionStorage.setItem(LOGGING_OUT_KEY, '1');
+    sessionStorage.removeItem(REDIRECT_AFTER_LOGIN_KEY);
     await dispatch(logoutThunk());
     navigate('/', { replace: true });
   };
