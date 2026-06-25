@@ -250,8 +250,17 @@ export const router = createBrowserRouter([
               // ClaimDetailsPage stays in the codebase for now but is no
               // longer routed to.
               { path: 'claims/:controlNo', element: lazyEl(NewClaimPage) },
-              { path: 'batched-invoices', element: lazyEl(BatchedInvoicesPage) },
-              { path: 'batched-invoices/:batchNo', element: lazyEl(BatchDetailPage) },
+              // Finance bulk-export surface — ADMIN only (the export endpoint
+              // is admin-gated). Route-level guard so the page can't leak to a
+              // CSR via a stale URL carried across a logout/login; non-admins
+              // are redirected to their home.
+              {
+                element: <RequireRole allowed={['ADMIN']} />,
+                children: [
+                  { path: 'batched-invoices', element: lazyEl(BatchedInvoicesPage) },
+                  { path: 'batched-invoices/:batchNo', element: lazyEl(BatchDetailPage) },
+                ],
+              },
               {
                 path: 'settings',
                 element: (
