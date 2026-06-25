@@ -62,6 +62,9 @@ export function BatchDetailPage() {
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-border text-muted-foreground">
+                <th className="py-3 pr-4 font-medium">Claim No.</th>
+                <th className="py-3 pr-4 font-medium">Customer</th>
+                <th className="py-3 pr-4 font-medium">Vehicle</th>
                 <th className="py-3 pr-4 font-medium">Invoice No.</th>
                 <th className="py-3 pr-4 font-medium">Invoice Date</th>
                 <th className="py-3 pr-4 text-right font-medium">Pre-tax</th>
@@ -74,15 +77,18 @@ export function BatchDetailPage() {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={8} className="py-12 text-center text-sm text-muted-foreground">Loading…</td></tr>
+                <tr><td colSpan={11} className="py-12 text-center text-sm text-muted-foreground">Loading…</td></tr>
               ) : error ? (
-                <tr><td colSpan={8} className="py-12 text-center text-sm text-destructive">{error}</td></tr>
+                <tr><td colSpan={11} className="py-12 text-center text-sm text-destructive">{error}</td></tr>
               ) : rows.length === 0 ? (
-                <tr><td colSpan={8} className="py-12 text-center text-sm text-muted-foreground">No invoices in this batch.</td></tr>
+                <tr><td colSpan={11} className="py-12 text-center text-sm text-muted-foreground">No invoices in this batch.</td></tr>
               ) : (
                 rows.map((r) => (
                   <tr key={r.id} className="border-b border-border/60 last:border-b-0">
-                    <td className="py-4 pr-4 font-medium text-foreground">{r.invoiceNumber}</td>
+                    <td className="py-4 pr-4 font-medium text-foreground">{r.controlNo || '—'}</td>
+                    <td className="py-4 pr-4 text-foreground">{r.customerName || '—'}</td>
+                    <td className="py-4 pr-4 text-foreground">{r.vehicle || '—'}</td>
+                    <td className="py-4 pr-4 text-foreground">{r.invoiceNumber}</td>
                     <td className="py-4 pr-4 text-foreground">{r.invoiceDate ? new Date(r.invoiceDate).toLocaleDateString() : '—'}</td>
                     <td className="py-4 pr-4 text-right text-foreground">{formatCurrency(r.preTaxAmount)}</td>
                     <td className="py-4 pr-4 text-right text-foreground">{formatCurrency(r.taxAmount)}</td>

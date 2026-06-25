@@ -30,12 +30,15 @@ export interface ExportResult {
   rows:       ExportRow[];
 }
 
-/** One invoice inside a batch (GET /batches/:batchNo). Mirrors the BE
- *  toInvoiceShape output (invoice-level fields; no claim/customer metadata). */
+/** One invoice inside a batch (GET /batches/:batchNo) — invoice fields plus
+ *  the claim context the BE enriches in for the drill-down. */
 export interface BatchInvoice {
   id:            string;
   invoiceNumber: string;
   invoiceDate:   string | null;
+  controlNo:     string;
+  customerName:  string;
+  vehicle:       string;
   preTaxAmount:  number;
   taxAmount:     number;
   shopAdminFee:  number;
