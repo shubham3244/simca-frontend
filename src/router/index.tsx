@@ -75,6 +75,11 @@ const BatchedInvoicesPage = lazy(() =>
     default: m.BatchedInvoicesPage,
   })),
 );
+const BatchDetailPage = lazy(() =>
+  import('../features/call-center/pages/BatchDetailPage').then((m) => ({
+    default: m.BatchDetailPage,
+  })),
+);
 
 // Insurer
 const InsurerLayout = lazy(() =>
@@ -246,6 +251,7 @@ export const router = createBrowserRouter([
               // longer routed to.
               { path: 'claims/:controlNo', element: lazyEl(NewClaimPage) },
               { path: 'batched-invoices', element: lazyEl(BatchedInvoicesPage) },
+              { path: 'batched-invoices/:batchNo', element: lazyEl(BatchDetailPage) },
               {
                 path: 'settings',
                 element: (

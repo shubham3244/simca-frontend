@@ -30,6 +30,20 @@ export interface ExportResult {
   rows:       ExportRow[];
 }
 
+/** One invoice inside a batch (GET /batches/:batchNo). Mirrors the BE
+ *  toInvoiceShape output (invoice-level fields; no claim/customer metadata). */
+export interface BatchInvoice {
+  id:            string;
+  invoiceNumber: string;
+  invoiceDate:   string | null;
+  preTaxAmount:  number;
+  taxAmount:     number;
+  shopAdminFee:  number;
+  deductible:    number;
+  totalSum:      number;
+  exportedAt:    string | null;
+}
+
 /**
  * Backend returns `{ items: [...] }`. Frontend's `BatchedInvoice` matches the
  * BE shape exactly (batchNo, totalAmount, dateCreated, exported) so no adapter
@@ -38,6 +52,14 @@ export interface ExportResult {
 export const batchesApi = {
   async list(): Promise<BatchedInvoice[]> {
     const env = await apiClient.get<Envelope<{ items: BatchedInvoice[] }>>('/batches');
+    return env.data.items;
+  },
+
+  /** Invoices inside a single batch (GET /batches/:batchNo). */
+  async getBatch(batchNo: string): Promise<BatchInvoice[]> {
+    const env = await apiClient.get<Envelope<{ batchNo: string; items: BatchInvoice[] }>>(
+      `/batches/${encodeURIComponent(batchNo)}`,
+    );
     return env.data.items;
   },
 

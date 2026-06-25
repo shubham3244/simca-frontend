@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../utils/cn';
+import { useAppSelector } from '../../../hooks/useAppStore';
 import { formatCurrency } from '../../../utils/format';
 import { batchesApi, type ExportRow } from '../api/batches.api';
 import type { ApiErrorResponse } from '../../../types/api.types';
@@ -10,6 +11,10 @@ import type { BatchedInvoice } from '../types/batch.types';
 
 export function BatchedInvoicesPage() {
   const navigate = useNavigate();
+  // The export endpoint is ADMIN-only — hide the action for everyone else
+  // (defense-in-depth: the page itself is URL-reachable by CSR for read-only
+  // viewing, but a non-admin clicking Export would just 403).
+  const isAdmin = useAppSelector((s) => s.auth.user?.role) === 'ADMIN';
   const [batches, setBatches]           = useState<BatchedInvoice[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
   const [loading, setLoading]           = useState(true);
@@ -70,21 +75,38 @@ export function BatchedInvoicesPage() {
         <header className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <h1 className="text-xl font-semibold text-foreground">Batched Invoices</h1>
           <div className="flex flex-wrap gap-2">
-            <Button
-              onClick={() => void handleExport()}
-              isLoading={exporting}
-              disabled={pendingCount === 0}
-              title={pendingCount === 0 ? 'No invoiced claims awaiting export' : 'Export all invoiced claims as a batch (finance → Dynamics 365)'}
-              leftIcon={
-                <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
-              }
-            >
-              Export invoiced{pendingCount > 0 ? ` (${pendingCount})` : ''}
-            </Button>
+            {isAdmin && (
+              <Button
+                onClick={() => void handleExport()}
+                isLoading={exporting}
+                disabled={pendingCount === 0}
+                title={pendingCount === 0 ? 'No invoiced claims awaiting export' : 'Export all invoiced claims as a batch (finance → Dynamics 365)'}
+                leftIcon={
+                  <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                }
+              >
+                Export invoiced{pendingCount > 0 ? ` (${pendingCount})` : ''}
+              </Button>
+            )}
+            {pendingCount > 0 && (
+              <Button
+                variant="outline"
+                onClick={() => navigate('/call-center/claims?status=INVOICED')}
+                title="See the invoiced claims awaiting export — these are what the export will sweep"
+                leftIcon={
+                  <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                }
+              >
+                View invoiced ({pendingCount})
+              </Button>
+            )}
             <Button
               variant="outline"
               onClick={() => navigate('/call-center/claims')}

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { STATUS_ORDER, statusLabel } from '../../../components/ui/StatusBadge';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
+import { useAppSelector } from '../../../hooks/useAppStore';
 import { ClaimsTable } from '../components/ClaimsTable';
 import { CommunicationModal } from '../components/CommunicationModal';
 import { claimsApi } from '../api/claims.api';
@@ -19,8 +20,17 @@ function digitsOnly(value: string): string {
 
 export function ClaimsListPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  // Batched Invoices is the finance bulk-export surface; the export endpoint is
+  // ADMIN-only, so only admins see the entry (a CSR clicking it would 403).
+  const isAdmin = useAppSelector((s) => s.auth.user?.role) === 'ADMIN';
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<FilterValue>('ALL');
+  // Pre-filter from a deep link, e.g. ?status=INVOICED (the "View invoiced"
+  // link on Batched Invoices). Falls back to ALL for missing/unknown values.
+  const [filter, setFilter] = useState<FilterValue>(() => {
+    const s = searchParams.get('status');
+    return s && (STATUS_ORDER as readonly string[]).includes(s) ? (s as ClaimStatus) : 'ALL';
+  });
   const [chatControlNo, setChatControlNo] = useState<string | null>(null);
   const debouncedSearch = useDebouncedValue(search, 300);
 
@@ -95,20 +105,22 @@ export function ClaimsListPage() {
           Claims Management
         </h1>
         <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            leftIcon={
-              <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-                <line x1="16" y1="13" x2="8" y2="13" />
-                <line x1="16" y1="17" x2="8" y2="17" />
-              </svg>
-            }
-            onClick={() => navigate('/call-center/batched-invoices')}
-          >
-            Batched Invoices
-          </Button>
+          {isAdmin && (
+            <Button
+              variant="outline"
+              leftIcon={
+                <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                  <line x1="16" y1="13" x2="8" y2="13" />
+                  <line x1="16" y1="17" x2="8" y2="17" />
+                </svg>
+              }
+              onClick={() => navigate('/call-center/batched-invoices')}
+            >
+              Batched Invoices
+            </Button>
+          )}
           <Button
             leftIcon={
               <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
