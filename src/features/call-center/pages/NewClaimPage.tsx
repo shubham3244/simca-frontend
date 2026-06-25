@@ -105,8 +105,9 @@ interface NewClaimFormValues {
 /** Fields the work order requires before it can be sent — mirrors the hard gate
  *  in SendWorkOrderModal.findMissingRequiredFields, but checked LIVE against the
  *  form so the CSR sees what's outstanding while editing instead of only at Send.
- *  Keep in sync with that gate. (Replacement Cost is on the legacy list but is a
- *  boolean once saved, so it can't be enforced — omitted here too.) */
+ *  Keep in sync with that gate. (Replacement Cost is on the legacy list too, but
+ *  it's enforced as a required selection at save — see the form field — since a
+ *  saved boolean has no "unset" state to re-check here.) */
 function fieldsNeededToSend(v: NewClaimFormValues): string[] {
   const missing: string[] = [];
   if (!v.causeOfClaim.trim())          missing.push('Cause of Claim');
@@ -1005,7 +1006,12 @@ function ClaimInformationSection({
         leftIcon={<span className="text-muted-foreground">$</span>}
         {...register('deductible')}
       />
-      <Select label="Replacement Cost?" {...register('replacementCost')}>
+      <Select
+        label="Replacement Cost?"
+        required
+        error={errors.replacementCost?.message}
+        {...register('replacementCost', { required: 'Replacement Cost is required' })}
+      >
         <option value="">Select...</option>
         <option value="YES">Yes</option>
         <option value="NO">No</option>
