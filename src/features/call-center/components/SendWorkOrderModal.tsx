@@ -41,8 +41,12 @@ function findMissingRequiredFields(claim: ClaimDetail): string[] {
   if (!claim.vehicle.make?.trim())             missing.push('Vehicle Make');
   if (!claim.vehicle.model?.trim())            missing.push('Vehicle Model');
   if (!claim.vehicle.year || claim.vehicle.year === 0) missing.push('Vehicle Year');
-  if (!claim.vehicle.licensePlate?.trim())     missing.push('License Plate Number');
-  if (!claim.vehicle.vin?.trim())              missing.push('VIN');
+  // A vehicle is identified by EITHER its licence plate OR its VIN — requiring
+  // both was wrong (shops/insurers accept either). Only warn when BOTH are
+  // missing, i.e. the claim has no vehicle identifier at all.
+  if (!claim.vehicle.licensePlate?.trim() && !claim.vehicle.vin?.trim()) {
+    missing.push('License Plate Number or VIN');
+  }
   // replacementCost is boolean; only "false" is fine, but we want it set.
   // ClaimDetail stores it as a boolean — there's no distinction between
   // "user said No" and "user never picked". Treating false as set.
