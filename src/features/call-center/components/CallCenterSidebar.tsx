@@ -50,7 +50,7 @@ const NAV_ITEMS: NavItem[] = [
 
 export function CallCenterSidebar() {
   return (
-    <aside className="hidden h-full w-64 shrink-0 flex-col bg-sidebar text-sidebar-foreground md:flex">
+    <aside className="hidden h-full w-64 shrink-0 flex-col bg-sidebar text-sidebar-foreground md:flex print:hidden">
       <div className="flex shrink-0 items-center justify-center px-6 py-6">
         <TagNetworkBrand size="md" />
       </div>

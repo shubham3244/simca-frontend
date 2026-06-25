@@ -102,6 +102,33 @@ interface NewClaimFormValues {
   internalNotes: string;
 }
 
+/** Fields the work order requires before it can be sent — mirrors the hard gate
+ *  in SendWorkOrderModal.findMissingRequiredFields, but checked LIVE against the
+ *  form so the CSR sees what's outstanding while editing instead of only at Send.
+ *  Keep in sync with that gate. (Replacement Cost is on the legacy list but is a
+ *  boolean once saved, so it can't be enforced — omitted here too.) */
+function fieldsNeededToSend(v: NewClaimFormValues): string[] {
+  const missing: string[] = [];
+  if (!v.causeOfClaim.trim())          missing.push('Cause of Claim');
+  if (!v.lossDate)                     missing.push('Loss Date');
+  if (!v.effectiveDate)                missing.push('Effective Date');
+  if (!v.expiryDate)                   missing.push('Expiry Date');
+  if (!v.source)                       missing.push('Source');
+  if (!v.policyNumber.trim())          missing.push('Policy Number');
+  if (!v.customerFirstName.trim())     missing.push('First Name');
+  if (!v.customerLastName.trim())      missing.push('Last Name');
+  if (!v.customerAddress.trim())       missing.push('Address');
+  if (!v.customerCity.trim())          missing.push('City');
+  if (!v.customerProvinceState.trim()) missing.push('Province/State');
+  if (!v.customerPostalCode.trim())    missing.push('Postal Code');
+  if (!v.vehicleMake.trim())           missing.push('Vehicle Make');
+  if (!v.vehicleModel.trim())          missing.push('Vehicle Model');
+  if (!v.vehicleYear.trim())           missing.push('Vehicle Year');
+  if (!v.vehicleLicensePlate.trim())   missing.push('License Plate Number');
+  if (!v.vehicleVin.trim())            missing.push('VIN');
+  return missing;
+}
+
 const CARRIERS = ['State Farm', 'Geico', 'Allstate', 'Progressive', 'Liberty Mutual', 'BCAA Insurance'];
 const CAUSES = [
   'Road Debris',
@@ -366,6 +393,10 @@ export function NewClaimPage() {
   });
 
   const externalNoteWords = countWords(watch('externalNote'));
+  // Live "what's still needed to send the work order" — surfaces the hard-gate
+  // requirements on the form so they aren't a surprise at Send. Shown only once
+  // the claim is saved (a fresh draft would list everything and read as noise).
+  const missingToSend = fieldsNeededToSend(watch());
   const internalNotesWords = countWords(watch('internalNotes'));
 
   const handleCancel = async () => {
@@ -558,7 +589,7 @@ export function NewClaimPage() {
       )}
 
       {/* Action bar */}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 print:hidden">
         <Button
           variant="outline"
           size="sm"
@@ -636,7 +667,7 @@ export function NewClaimPage() {
 
       {/* Tabs */}
       <Tabs<TabValue> value={tab} onValueChange={setTab}>
-        <TabsList>
+        <TabsList className="print:hidden">
           <TabsTrigger value="info">Claim Info</TabsTrigger>
           <TabsTrigger value="parts">Parts &amp; Invoice</TabsTrigger>
         </TabsList>
@@ -649,6 +680,17 @@ export function NewClaimPage() {
               className="flex flex-col gap-6"
               noValidate
             >
+              {isSaved && missingToSend.length > 0 && (
+                <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3">
+                  <p className="text-sm text-blue-900">
+                    <span className="font-semibold">Required before the work order can be sent:</span>{' '}
+                    {missingToSend.join(' · ')}
+                  </p>
+                  <p className="mt-1 text-xs text-blue-900/70">
+                    Fill these in and click Save changes — Send Work Order is blocked until they're complete.
+                  </p>
+                </div>
+              )}
               <ClaimInformationSection
                 controlNo={savedClaim?.controlNo}
                 status={savedClaim?.status ?? null}
@@ -1821,7 +1863,7 @@ function FormFooter({
   isSaved: boolean;
 }) {
   return (
-    <div className="sticky bottom-0 -mx-6 mt-2 flex justify-end gap-3 border-t border-border bg-background px-6 py-4">
+    <div className="sticky bottom-0 -mx-6 mt-2 flex justify-end gap-3 border-t border-border bg-background px-6 py-4 print:hidden">
       <Button
         type="submit"
         form="new-claim-form"

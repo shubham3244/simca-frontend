@@ -6,7 +6,7 @@ import { ProfileMenu } from '../../../components/topbar/ProfileMenu';
 
 export function CallCenterTopbar() {
   return (
-    <header className="flex h-16 items-center justify-between border-b border-border bg-background px-6">
+    <header className="flex h-16 items-center justify-between border-b border-border bg-background px-6 print:hidden">
       <div className="flex items-center gap-4">
         <Link
           to="/call-center"
