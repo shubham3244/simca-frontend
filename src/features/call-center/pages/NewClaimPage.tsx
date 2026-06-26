@@ -973,10 +973,10 @@ function Section({
 /** A labelled sub-group inside a Section's grid — spans the full width and lays
  *  its own fields out in the same 3-column grid, so a section reads as grouped
  *  by meaning (Parties / Policy / Dates / Loss) instead of a flat field wall. */
-function FieldGroup({ label, children }: { label: string; children: ReactNode }) {
+function FieldGroup({ label, children }: { label?: string; children: ReactNode }) {
   return (
     <div className="md:col-span-3">
-      <p className="mb-3 text-sm font-medium text-muted-foreground">{label}</p>
+      {label && <p className="mb-3 text-sm font-medium text-muted-foreground">{label}</p>}
       <div className="grid grid-cols-1 gap-x-8 gap-y-5 md:grid-cols-3">
         {children}
       </div>
@@ -1026,7 +1026,7 @@ function ClaimInformationSection({
           so a draft form doesn't show a placeholder that looks like a bug. */}
       {controlNo && <ReadOnlyField label="Control Number" value={controlNo} />}
 
-      <FieldGroup label="Parties">
+      <FieldGroup>
         <Select
           label="Source"
           required
