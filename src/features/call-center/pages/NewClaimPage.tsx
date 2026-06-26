@@ -156,6 +156,17 @@ function countWords(text: string): number {
   return text.trim() === '' ? 0 : text.trim().split(/\s+/).length;
 }
 
+// Today as a yyyy-mm-dd string in the user's LOCAL timezone — matches the value
+// format of <input type="date">, so date rules compare lexicographically with no
+// UTC drift (a UTC Date would be a day off for negative-offset timezones).
+function getTodayString(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 function defaultValues(): NewClaimFormValues {
   // Mock auto-generated control number — real backend would assign
   return {
@@ -1111,7 +1122,10 @@ function ClaimInformationSection({
           type="number"
           placeholder="500"
           leftIcon={<span className="text-muted-foreground">$</span>}
-          {...register('deductible')}
+          error={errors.deductible?.message}
+          {...register('deductible', {
+            min: { value: 0, message: 'Deductible must be 0 or greater' },
+          })}
         />
       </FieldGroup>
 
@@ -1121,13 +1135,25 @@ function ClaimInformationSection({
           type="date"
           {...register('effectiveDate')}
         />
-        <Input label="Expiry Date" type="date" {...register('expiryDate')} />
+        <Input
+          label="Expiry Date"
+          type="date"
+          error={errors.expiryDate?.message}
+          {...register('expiryDate', {
+            validate: (value) =>
+              !value || value >= getTodayString() || 'Expiry Date must be today or later',
+          })}
+        />
         <Input
           label="Loss Date"
           type="date"
           required
           error={errors.lossDate?.message}
-          {...register('lossDate', { required: 'Loss date is required' })}
+          {...register('lossDate', {
+            required: 'Loss date is required',
+            validate: (value) =>
+              !value || value <= getTodayString() || 'Loss Date cannot be in the future',
+          })}
         />
       </FieldGroup>
 
@@ -1555,7 +1581,10 @@ function VehicleInformationSection({
         type="number"
         placeholder="45000"
         rightIcon={<span className="text-xs text-muted-foreground">km</span>}
-        {...register('vehicleOdometerKm')}
+        error={errors.vehicleOdometerKm?.message}
+        {...register('vehicleOdometerKm', {
+          min: { value: 0, message: 'Odometer must be 0 or greater' },
+        })}
       />
     </Section>
   );
