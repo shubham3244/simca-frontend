@@ -581,6 +581,25 @@ export function NewClaimPage() {
             <h1 className="text-3xl font-bold tracking-tight text-foreground">New Claim</h1>
           )}
         </div>
+
+        {/* Akash (2026-06-26): status is editable from the top too, so a CSR on
+            the Parts & Invoice tab needn't switch back to Claim Info to change
+            it. The inline badge above stays for at-a-glance; this is the
+            control. Sits in the header's right slot — outside the tabs. */}
+        {isSaved && savedClaim!.status && canEditStatus && (
+          <div className="w-full sm:w-56">
+            <Select
+              label="Status"
+              value={savedClaim!.status}
+              disabled={statusSaving}
+              onChange={(e) => handleStatusChange(e.target.value as ClaimDetail['status'])}
+            >
+              {STATUS_ORDER.map((s) => (
+                <option key={s} value={s}>{statusLabel(s)}</option>
+              ))}
+            </Select>
+          </div>
+        )}
       </header>
 
       {/* Sprint 2 — Audit Control. When the workshop submitted a part
