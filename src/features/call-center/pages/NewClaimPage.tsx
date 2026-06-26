@@ -295,6 +295,7 @@ export function NewClaimPage() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [abortOpen, setAbortOpen]   = useState(false);
   const [statusSaving, setStatusSaving] = useState(false);
+  const [printingClaim, setPrintingClaim] = useState(false);
   // Manual status change is a CSR action; the BE PATCH is @Roles('CSR'), which
   // the role hierarchy also grants MANAGER + ADMIN (but not CALL_CENTER_AGENT).
   // Match that on the FE so an agent sees the status read-only rather than a
@@ -458,6 +459,21 @@ export function NewClaimPage() {
       toast.error((err as { message?: string })?.message ?? 'Could not change status');
     } finally {
       setStatusSaving(false);
+    }
+  };
+
+  // "Print Claim" opens the Work Order PDF in a new tab to view/print — the
+  // same PDF that's emailed and downloaded (Akash). Not window.print() of the
+  // page, which would print the form, not the work order.
+  const handlePrintClaim = async () => {
+    if (!savedClaim) return;
+    setPrintingClaim(true);
+    try {
+      await claimsApi.printWorkOrderPdf(savedClaim.controlNo);
+    } catch (err) {
+      toast.error((err as { message?: string })?.message ?? 'Could not open the work order PDF');
+    } finally {
+      setPrintingClaim(false);
     }
   };
 
@@ -674,9 +690,10 @@ export function NewClaimPage() {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => window.print()}
-          disabled={!isSaved}
-          title={!isSaved ? GATED_TOOLTIP : undefined}
+          onClick={() => void handlePrintClaim()}
+          isLoading={printingClaim}
+          disabled={!isSaved || printingClaim}
+          title={!isSaved ? GATED_TOOLTIP : 'Opens the work order PDF to view or print'}
           leftIcon={
             <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <polyline points="6 9 6 2 18 2 18 9" />

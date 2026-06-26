@@ -383,6 +383,45 @@ export const claimsApi = {
     URL.revokeObjectURL(objectUrl);
   },
 
+  /**
+   * Opens the Work Order PDF in a new tab to view/print (Akash: the "Print
+   * Claim" button should show the same PDF that's emailed / downloaded). The
+   * tab is opened synchronously within the click gesture so popup blockers
+   * don't kill it after the await; falls back to a download if it's blocked.
+   */
+  async printWorkOrderPdf(idOrControlNo: string): Promise<void> {
+    const win = window.open('', '_blank');
+    const base = (import.meta.env as { VITE_API_BASE_URL?: string }).VITE_API_BASE_URL ?? '/api/v1';
+    const url = `${base}/claims/${idOrControlNo}/work-order-pdf`;
+    try {
+      const res = await fetch(url, {
+        credentials: 'include',
+        headers:     { 'ngrok-skip-browser-warning': 'true' },
+      });
+      if (!res.ok) {
+        throw new Error(`Failed to open work order PDF: ${res.status} ${res.statusText}`);
+      }
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      if (win) {
+        win.location.href = objectUrl;
+      } else {
+        // Popup blocked — fall back to a download so the action still works.
+        const a = document.createElement('a');
+        a.href     = objectUrl;
+        a.download = `work-order-${idOrControlNo}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      }
+      // Revoke after the tab has had time to load the PDF.
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+    } catch (err) {
+      if (win) win.close();
+      throw err;
+    }
+  },
+
   // ── Sprint 3 — NAGS parts + pricing-preview ────────────────────────────
 
   /** NAGS prefix codes available for this claim's vehicle. The FE
