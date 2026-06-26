@@ -145,3 +145,12 @@
   --input-background: #ffffff;
   --border: #D9DEE7;
 }
+
+/* Make the white cards FLOAT on the gray page — the designer's 1px #E6EAF0
+   border + soft shadow. Targets the card utility-combos (p-6 section panels and
+   p-4 requirement cards) so we don't have to touch ~15 call-center components.
+   Unlayered, so it wins over Tailwind's layered `shadow-sm`/`border` utilities. */
+.cc-surfaces :is(.rounded-lg.bg-card.p-6, .rounded-lg.bg-secondary.p-6, .rounded-lg.bg-background.p-4) {
+  border: 1px solid #E6EAF0;
+  box-shadow: 0 1px 3px rgba(11, 26, 46, 0.06), 0 4px 12px rgba(11, 26, 46, 0.05);
+}
