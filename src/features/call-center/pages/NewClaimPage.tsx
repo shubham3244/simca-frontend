@@ -970,6 +970,20 @@ function Section({
   );
 }
 
+/** A labelled sub-group inside a Section's grid — spans the full width and lays
+ *  its own fields out in the same 3-column grid, so a section reads as grouped
+ *  by meaning (Parties / Policy / Dates / Loss) instead of a flat field wall. */
+function FieldGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="md:col-span-3">
+      <p className="mb-3 text-sm font-medium text-muted-foreground">{label}</p>
+      <div className="grid grid-cols-1 gap-x-8 gap-y-5 md:grid-cols-3">
+        {children}
+      </div>
+    </div>
+  );
+}
+
 interface RegisterProps {
   register: UseFormRegister<NewClaimFormValues>;
   errors: FieldErrors<NewClaimFormValues>;
@@ -1011,124 +1025,127 @@ function ClaimInformationSection({
       {/* Control Number is BE-generated on save — render only when it exists
           so a draft form doesn't show a placeholder that looks like a bug. */}
       {controlNo && <ReadOnlyField label="Control Number" value={controlNo} />}
-      <Select
-        label="Source"
-        required
-        disabled={lockCreationFields}
-        title={lockCreationFields ? 'Source is set at claim creation and cannot be changed.' : undefined}
-        {...register('source')}
-      >
-        <option value="CSR">CSR</option>
-        <option value="CUSTOMER">Customer</option>
-        <option value="WORKSHOP">Workshop</option>
-        <option value="API">API</option>
-      </Select>
 
-      <Select
-        label="Carrier/Insurance Company"
-        required
-        autoFocus={!lockCreationFields}
-        error={errors.carrier?.message}
-        {...register('carrier', { required: 'Carrier is required' })}
-      >
-        <option value="">Select carrier...</option>
-        {CARRIERS.map((c) => (
-          <option key={c} value={c}>
-            {c}
+      <FieldGroup label="Parties">
+        <Select
+          label="Source"
+          required
+          disabled={lockCreationFields}
+          title={lockCreationFields ? 'Source is set at claim creation and cannot be changed.' : undefined}
+          {...register('source')}
+        >
+          <option value="CSR">CSR</option>
+          <option value="CUSTOMER">Customer</option>
+          <option value="WORKSHOP">Workshop</option>
+          <option value="API">API</option>
+        </Select>
+        <Select
+          label="Carrier/Insurance Company"
+          required
+          autoFocus={!lockCreationFields}
+          error={errors.carrier?.message}
+          {...register('carrier', { required: 'Carrier is required' })}
+        >
+          <option value="">Select carrier...</option>
+          {CARRIERS.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </Select>
+        <Select
+          label="Workshop/Shop"
+          required
+          disabled={shopsLoading || lockCreationFields}
+          title={lockCreationFields ? 'Shop is set at claim creation and cannot be changed.' : undefined}
+          error={errors.shopId?.message}
+          {...register('shopId', { required: 'Workshop/Shop is required' })}
+        >
+          <option value="">
+            {shopsLoading ? 'Loading shops…' : shops.length === 0 ? 'No shops available' : 'Select shop…'}
           </option>
-        ))}
-      </Select>
-      <Select
-        label="Workshop/Shop"
-        required
-        disabled={shopsLoading || lockCreationFields}
-        title={lockCreationFields ? 'Shop is set at claim creation and cannot be changed.' : undefined}
-        error={errors.shopId?.message}
-        {...register('shopId', { required: 'Workshop/Shop is required' })}
-      >
-        <option value="">
-          {shopsLoading ? 'Loading shops…' : shops.length === 0 ? 'No shops available' : 'Select shop…'}
-        </option>
-        {shops.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.name}
-          </option>
-        ))}
-      </Select>
-      <Input
-        label="Claim Number"
-        placeholder="CLM-2024-12345"
-        {...register('claimNumber')}
-      />
+          {shops.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </Select>
+      </FieldGroup>
 
-      <div className="flex flex-col gap-1">
+      <FieldGroup label="Policy & coverage">
         <Input
-          label="Policy Number"
-          placeholder="POL-2024-12345"
-          {...register('policyNumber')}
+          label="Claim Number"
+          placeholder="CLM-2024-12345"
+          {...register('claimNumber')}
         />
-        {bcaaPolicyWarning && (
-          <p className="text-sm text-amber-600">{bcaaPolicyWarning}</p>
-        )}
-      </div>
-      <div className="md:col-span-3">
-        <p className="mb-3 text-sm font-medium text-muted-foreground">Policy and loss dates</p>
-        <div className="grid grid-cols-1 gap-x-8 gap-y-5 md:grid-cols-3">
+        <div className="flex flex-col gap-1">
           <Input
-            label="Effective Date"
-            type="date"
-            {...register('effectiveDate')}
+            label="Policy Number"
+            placeholder="POL-2024-12345"
+            {...register('policyNumber')}
           />
-          <Input label="Expiry Date" type="date" {...register('expiryDate')} />
-          <Input
-            label="Loss Date"
-            type="date"
-            required
-            error={errors.lossDate?.message}
-            {...register('lossDate', { required: 'Loss date is required' })}
+          {bcaaPolicyWarning && (
+            <p className="text-sm text-amber-600">{bcaaPolicyWarning}</p>
+          )}
+        </div>
+        <Select label="Windshield on Policy?" {...register('windshieldOnPolicy')}>
+          <option value="">Select...</option>
+          <option value="YES">Yes</option>
+          <option value="NO">No</option>
+        </Select>
+        <Select
+          label="Replacement Cost?"
+          required
+          error={errors.replacementCost?.message}
+          {...register('replacementCost', { required: 'Replacement Cost is required' })}
+        >
+          <option value="">Select...</option>
+          <option value="YES">Yes</option>
+          <option value="NO">No</option>
+        </Select>
+        <Input
+          label="Deductible"
+          type="number"
+          placeholder="500"
+          leftIcon={<span className="text-muted-foreground">$</span>}
+          {...register('deductible')}
+        />
+      </FieldGroup>
+
+      <FieldGroup label="Policy & loss dates">
+        <Input
+          label="Effective Date"
+          type="date"
+          {...register('effectiveDate')}
+        />
+        <Input label="Expiry Date" type="date" {...register('expiryDate')} />
+        <Input
+          label="Loss Date"
+          type="date"
+          required
+          error={errors.lossDate?.message}
+          {...register('lossDate', { required: 'Loss date is required' })}
+        />
+      </FieldGroup>
+
+      <FieldGroup label="Loss details">
+        <Select label="Cause of Claim" {...register('causeOfClaim')}>
+          <option value="">Select cause...</option>
+          {CAUSES.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </Select>
+        <div className="md:col-span-3">
+          <Textarea
+            label="Claim Description"
+            placeholder="Describe the damage and incident..."
+            rows={4}
+            {...register('description')}
           />
         </div>
-      </div>
-      <Input
-        label="Deductible"
-        type="number"
-        placeholder="500"
-        leftIcon={<span className="text-muted-foreground">$</span>}
-        {...register('deductible')}
-      />
-      <Select
-        label="Replacement Cost?"
-        required
-        error={errors.replacementCost?.message}
-        {...register('replacementCost', { required: 'Replacement Cost is required' })}
-      >
-        <option value="">Select...</option>
-        <option value="YES">Yes</option>
-        <option value="NO">No</option>
-      </Select>
-
-      <Select label="Windshield on Policy?" {...register('windshieldOnPolicy')}>
-        <option value="">Select...</option>
-        <option value="YES">Yes</option>
-        <option value="NO">No</option>
-      </Select>
-      <Select label="Cause of Claim" {...register('causeOfClaim')}>
-        <option value="">Select cause...</option>
-        {CAUSES.map((c) => (
-          <option key={c} value={c}>
-            {c}
-          </option>
-        ))}
-      </Select>
-
-      <div className="md:col-span-3">
-        <Textarea
-          label="Claim Description"
-          placeholder="Describe the damage and incident..."
-          rows={4}
-          {...register('description')}
-        />
-      </div>
+      </FieldGroup>
     </Section>
   );
 }

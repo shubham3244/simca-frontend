@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { maskPhone } from '../../../lib/pii/mask';
 import type { ClaimSummary } from '../types/claim.types';
@@ -8,14 +8,12 @@ interface ClaimsTableProps {
   onOpenChat?: (controlNo: string) => void;
 }
 
-// Sprint 3.12 — leading 'Edit' column added so CSRs migrating from old
-// simca see the familiar pencil affordance. Removing it (or just having
-// a clickable claim number with no explicit edit cue) tested badly in
-// review — new users couldn't tell the claim number was the edit entry
-// point. Pencil icon + styled claim number link = two visual cues for
-// the same destination.
+// Sprint 3.12 found a bare clickable claim number (no explicit edit cue) tested
+// badly — CSRs migrating from old simca couldn't tell it was the edit entry
+// point. We keep that cue but drop the separate 'Edit' column: the pencil now
+// sits beside the Control No. link, and the whole row is clickable (hover +
+// cursor) — a stronger, more discoverable affordance than a separate column.
 const COLUMNS = [
-  'Edit',
   'Control No.',
   'Carrier/Insurer',
   'Shop Name',
@@ -27,6 +25,7 @@ const COLUMNS = [
 ];
 
 export function ClaimsTable({ claims, onOpenChat }: ClaimsTableProps) {
+  const navigate = useNavigate();
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-240 text-sm">
@@ -55,21 +54,24 @@ export function ClaimsTable({ claims, onOpenChat }: ClaimsTableProps) {
               return (
               <tr
                 key={claim.controlNo}
-                className="border-b border-border/60 last:border-b-0"
+                onClick={() => navigate(editHref)}
+                className="cursor-pointer border-b border-border/60 transition hover:bg-accent/50 last:border-b-0"
               >
                 <td className="py-4 pr-4">
+                  {/* Control No. is the edit entry point; the pencil sits beside
+                      it as the explicit cue Sprint 3.12 found CSRs need. The whole
+                      row is clickable too (see <tr> onClick) — stopPropagation
+                      here just avoids a redundant double-navigate. The app's
+                      --primary (#0A233F navy) reads black-ish, so action colour =
+                      Tailwind blue. */}
                   <Link
                     to={editHref}
+                    onClick={(e) => e.stopPropagation()}
                     aria-label={`Edit claim ${claim.controlNo}`}
-                    title={`Edit claim ${claim.controlNo}`}
-                    // Tailwind blue-* palette (matches the StatusBadge "Open"
-                    // accent family — visibly blue against white). The app's
-                    // CSS-var `--primary` is #0A233F (dark navy) which reads
-                    // as black-ish, so we don't use it for action colors.
-                    className="inline-flex size-8 items-center justify-center rounded-md text-blue-600 transition hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-blue-600"
+                    className="inline-flex items-center gap-1.5 font-medium text-blue-600 underline decoration-blue-600/30 underline-offset-2 transition hover:decoration-blue-600 focus-visible:outline-2 focus-visible:outline-blue-600"
                   >
                     <svg
-                      className="size-4"
+                      className="size-4 shrink-0"
                       viewBox="0 0 24 24"
                       fill="none"
                       stroke="currentColor"
@@ -80,13 +82,6 @@ export function ClaimsTable({ claims, onOpenChat }: ClaimsTableProps) {
                     >
                       <path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
                     </svg>
-                  </Link>
-                </td>
-                <td className="py-4 pr-4">
-                  <Link
-                    to={editHref}
-                    className="font-medium text-primary underline decoration-primary/30 underline-offset-2 transition hover:decoration-primary"
-                  >
                     {claim.controlNo}
                   </Link>
                 </td>
@@ -103,7 +98,7 @@ export function ClaimsTable({ claims, onOpenChat }: ClaimsTableProps) {
                 <td className="py-4 pr-4">
                   <button
                     type="button"
-                    onClick={() => onOpenChat?.(claim.controlNo)}
+                    onClick={(e) => { e.stopPropagation(); onOpenChat?.(claim.controlNo); }}
                     aria-label={`Open chat for ${claim.controlNo}`}
                     className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
                   >
