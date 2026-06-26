@@ -730,9 +730,6 @@ export function NewClaimPage() {
               <ClaimInformationSection
                 controlNo={savedClaim?.controlNo}
                 status={savedClaim?.status ?? null}
-                onStatusChange={handleStatusChange}
-                statusSaving={statusSaving}
-                canEditStatus={canEditStatus}
                 register={register}
                 watch={watch}
                 errors={errors}
@@ -910,9 +907,6 @@ interface RegisterProps {
 function ClaimInformationSection({
   controlNo,
   status,
-  onStatusChange,
-  statusSaving,
-  canEditStatus,
   register,
   watch,
   errors,
@@ -923,9 +917,6 @@ function ClaimInformationSection({
   watch:              UseFormWatch<NewClaimFormValues>;
   controlNo:          string | undefined;
   status:             ClaimDetail['status'] | null;
-  onStatusChange:     (next: ClaimDetail['status']) => void;
-  statusSaving:       boolean;
-  canEditStatus:      boolean;
   shops:              ShopSummary[];
   shopsLoading:       boolean;
   /** When true (edit mode) Source + Workshop/Shop become read-only — these
@@ -951,24 +942,12 @@ function ClaimInformationSection({
       {/* Control Number is BE-generated on save — render only when it exists
           so a draft form doesn't show a placeholder that looks like a bug. */}
       {controlNo && <ReadOnlyField label="Control Number" value={controlNo} />}
-      {controlNo && status ? (
-        canEditStatus ? (
-          <Select
-            label="Status"
-            value={status}
-            disabled={statusSaving}
-            onChange={(e) => onStatusChange(e.target.value as ClaimDetail['status'])}
-          >
-            {STATUS_ORDER.map((s) => (
-              <option key={s} value={s}>{statusLabel(s)}</option>
-            ))}
-          </Select>
-        ) : (
-          <ReadOnlyField label="Status" value={statusLabel(status)} />
-        )
-      ) : (
-        <ReadOnlyField label="Status" value="Open" />
-      )}
+      {/* Status is editable from the header dropdown (tab-independent) — shown
+          read-only here so there aren't two controls editing the same value. */}
+      <ReadOnlyField
+        label="Status"
+        value={controlNo && status ? statusLabel(status) : 'Open'}
+      />
       <Select
         label="Source"
         required
