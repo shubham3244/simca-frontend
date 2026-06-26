@@ -642,7 +642,7 @@ export function NewClaimPage() {
           Existing Client Search
         </Button>
         <Button
-          variant="primary"
+          variant={isSaved && sendReady ? 'primary' : 'outline'}
           size="sm"
           onClick={() => setSendOpen(true)}
           disabled={!isSaved || !sendReady}
