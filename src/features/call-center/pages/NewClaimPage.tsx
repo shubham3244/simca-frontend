@@ -108,7 +108,7 @@ interface NewClaimFormValues {
  *  Keep in sync with that gate. (Replacement Cost is on the legacy list too, but
  *  it's enforced as a required selection at save — see the form field — since a
  *  saved boolean has no "unset" state to re-check here.) */
-function fieldsNeededToSend(v: NewClaimFormValues): string[] {
+function fieldsNeededToSend(v: NewClaimFormValues, hasBillableLine: boolean): string[] {
   const missing: string[] = [];
   if (!v.causeOfClaim.trim())          missing.push('Cause of Claim');
   if (!v.lossDate)                     missing.push('Loss Date');
@@ -124,9 +124,15 @@ function fieldsNeededToSend(v: NewClaimFormValues): string[] {
   if (!v.customerPostalCode.trim())    missing.push('Postal Code');
   if (!v.vehicleMake.trim())           missing.push('Vehicle Make');
   if (!v.vehicleModel.trim())          missing.push('Vehicle Model');
-  if (!v.vehicleYear.trim())           missing.push('Vehicle Year');
+  // Match the hard gate (SendWorkOrderModal: !year || year === 0): reject blank,
+  // '0', and non-numeric so the live checklist and the Send gate never disagree.
+  if (!v.vehicleYear.trim() || !Number(v.vehicleYear)) missing.push('Vehicle Year');
   if (!v.vehicleLicensePlate.trim())   missing.push('License Plate Number');
   if (!v.vehicleVin.trim())            missing.push('VIN');
+  // Akash (2026-06-26): the work order needs at least one part/charge (or a
+  // non-zero estimate) before it can be sent — mirrors the hard gate in
+  // SendWorkOrderModal.findMissingRequiredFields.
+  if (!hasBillableLine)                missing.push('At least one part or charge');
   return missing;
 }
 
@@ -397,7 +403,14 @@ export function NewClaimPage() {
   // Live "what's still needed to send the work order" — surfaces the hard-gate
   // requirements on the form so they aren't a surprise at Send. Shown only once
   // the claim is saved (a fresh draft would list everything and read as noise).
-  const missingToSend = fieldsNeededToSend(watch());
+  // A work order needs something to action — a part/charge or a non-zero
+  // estimate. Read off the saved claim (parts persist server-side, not in the
+  // form); refreshed by onItemsChanged after every add/remove.
+  const hasBillableLine =
+    (savedClaim?.parts.length ?? 0) > 0 ||
+    (savedClaim?.labour.length ?? 0) > 0 ||
+    (savedClaim?.totalEstimate ?? 0) > 0;
+  const missingToSend = fieldsNeededToSend(watch(), hasBillableLine);
   const internalNotesWords = countWords(watch('internalNotes'));
 
   const handleCancel = async () => {
@@ -688,7 +701,7 @@ export function NewClaimPage() {
                     {missingToSend.join(' · ')}
                   </p>
                   <p className="mt-1 text-xs text-blue-900/70">
-                    Fill these in and click Save changes — Send Work Order is blocked until they're complete.
+                    Complete these (save fields with Save changes; add a part in the Parts section) — Send Work Order is blocked until they're done.
                   </p>
                 </div>
               )}
@@ -1604,19 +1617,26 @@ function PartsAndInvoiceTab({
     setRefreshKey((k) => k + 1);
   };
 
-  const canAddParts = isClaimSaved
-    && claimIdOrRef
-    && carrierValue.trim() !== ''
-    && workshopValue.trim() !== ''
-    && vehicleYear !== null
-    && vehicleMake.trim() !== ''
-    && vehicleModel.trim() !== ''
-    && vehicleBodyStyle.trim() !== '';
+  // Prerequisites for a NAGS / calibration part add, in CSR-facing terms. The
+  // NAGS catalog lookup needs a fully-resolved vehicle; pricing needs carrier +
+  // workshop. Customer info is intentionally NOT required (Akash 2026-06-26).
+  // Listing exactly what's missing keeps the disabled reason crystal-clear
+  // instead of a generic "fill everything" message.
+  const partGateMissing: string[] = [];
+  if (carrierValue.trim() === '')      partGateMissing.push('carrier');
+  if (workshopValue.trim() === '')     partGateMissing.push('workshop');
+  if (vehicleYear === null)            partGateMissing.push('vehicle year');
+  if (vehicleMake.trim() === '')       partGateMissing.push('vehicle make');
+  if (vehicleModel.trim() === '')      partGateMissing.push('vehicle model');
+  if (vehicleBodyStyle.trim() === '')  partGateMissing.push('vehicle body style');
+
+  const canAddParts =
+    isClaimSaved && Boolean(claimIdOrRef) && partGateMissing.length === 0;
 
   const gateReason = !isClaimSaved
     ? 'Save the claim before adding parts'
-    : !canAddParts
-      ? 'Select carrier, workshop, and vehicle (year / make / model / body style) before adding parts'
+    : partGateMissing.length > 0
+      ? `Select ${partGateMissing.join(', ')} before adding parts`
       : '';
 
   const actionButtons = code === 'AU'
@@ -1657,8 +1677,11 @@ function PartsAndInvoiceTab({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Country-aware action button bar */}
-      <div className="flex flex-wrap gap-2">
+      {/* Country-aware action button bar + an always-visible hint naming what's
+          still missing, so the disabled NAGS / calibration buttons aren't a
+          mystery (the per-button tooltip only shows on hover). */}
+      <div className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap gap-2">
         {actionButtons.map(({ label, category }) => {
           // NAGS + calibration need the vehicle resolved (catalog lookup /
           // rule pricing). Custom parts and charges (buy back / labour /
@@ -1690,6 +1713,10 @@ function PartsAndInvoiceTab({
             </Button>
           );
         })}
+        </div>
+        {gateReason && (
+          <p className="text-xs text-muted-foreground">{gateReason}</p>
+        )}
       </div>
 
       {/* Parts List table */}

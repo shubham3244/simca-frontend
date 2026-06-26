@@ -47,6 +47,12 @@ function findMissingRequiredFields(claim: ClaimDetail): string[] {
   // legacy required-fields list).
   if (!claim.vehicle.licensePlate?.trim())     missing.push('License Plate Number');
   if (!claim.vehicle.vin?.trim())              missing.push('VIN');
+  // Akash (2026-06-26): a work order with nothing to action is meaningless —
+  // require at least one part/charge or a non-zero estimate before it can be
+  // sent. Mirrors the live checklist on the form (fieldsNeededToSend).
+  const hasBillableLine =
+    claim.parts.length > 0 || claim.labour.length > 0 || claim.totalEstimate > 0;
+  if (!hasBillableLine)                        missing.push('At least one part or charge');
   // replacementCost is boolean; only "false" is fine, but we want it set.
   // ClaimDetail stores it as a boolean — there's no distinction between
   // "user said No" and "user never picked". Treating false as set.
@@ -164,7 +170,7 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, onSendComplete }: S
         <div className="border-b border-border bg-destructive/10 p-5">
           <h3 className="text-sm font-semibold text-destructive">Required before sending</h3>
           <p className="mt-1 text-sm text-foreground">
-            Fill {missingRequired.length === 1 ? 'this field' : 'these fields'} on the claim (and save) before the work order can be sent:
+            Complete {missingRequired.length === 1 ? 'this item' : 'these items'} on the claim (and save) before the work order can be sent:
           </p>
           <ul className="mt-2 grid list-disc grid-cols-2 gap-x-4 gap-y-1 pl-5 text-sm text-foreground">
             {missingRequired.map((f) => <li key={f}>{f}</li>)}
@@ -199,7 +205,7 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, onSendComplete }: S
               size="sm"
               isLoading={sending}
               disabled={inFlight || blocked}
-              title={blocked ? 'Fill the required fields on the claim first' : undefined}
+              title={blocked ? 'Complete the required items on the claim first' : undefined}
               onClick={() => void handleSend()}
             >
               Send work order
@@ -222,7 +228,7 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, onSendComplete }: S
               size="sm"
               isLoading={faxMarking}
               disabled={inFlight || blocked}
-              title={blocked ? 'Fill the required fields on the claim first' : undefined}
+              title={blocked ? 'Complete the required items on the claim first' : undefined}
               onClick={() => void handleMarkFaxed()}
             >
               Sent by fax
