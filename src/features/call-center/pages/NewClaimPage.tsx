@@ -705,6 +705,9 @@ export function NewClaimPage() {
                   </p>
                 </div>
               )}
+              <p className="text-xs text-muted-foreground">
+                Fields marked <span className="text-destructive">*</span> are required to save. The rest can be filled now or before you send the work order.
+              </p>
               <ClaimInformationSection
                 controlNo={savedClaim?.controlNo}
                 status={savedClaim?.status ?? null}
@@ -860,14 +863,19 @@ export function NewClaimPage() {
 
 function Section({
   title,
+  description,
   children,
 }: {
   title: string;
+  description?: string;
   children: ReactNode;
 }) {
   return (
     <section className="rounded-lg bg-secondary p-6">
       <h2 className="text-lg font-semibold text-foreground">{title}</h2>
+      {description && (
+        <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+      )}
       <div className="mt-6 grid grid-cols-1 gap-x-8 gap-y-5 md:grid-cols-3">
         {children}
       </div>
@@ -917,7 +925,10 @@ function ClaimInformationSection({
       ? 'BCAA policy numbers normally start with "CAR". Double-check the carrier selection or the policy number.'
       : null;
   return (
-    <Section title="Claim Information">
+    <Section
+      title="Claim Information"
+      description="Insurer, policy, and loss details for this claim."
+    >
       {/* Control Number is BE-generated on save — render only when it exists
           so a draft form doesn't show a placeholder that looks like a bug. */}
       {controlNo && <ReadOnlyField label="Control Number" value={controlNo} />}
@@ -955,6 +966,7 @@ function ClaimInformationSection({
       <Select
         label="Carrier/Insurance Company"
         required
+        autoFocus={!lockCreationFields}
         error={errors.carrier?.message}
         {...register('carrier', { required: 'Carrier is required' })}
       >
@@ -998,20 +1010,24 @@ function ClaimInformationSection({
           <p className="text-sm text-amber-600">{bcaaPolicyWarning}</p>
         )}
       </div>
-      <Input
-        label="Effective Date"
-        type="date"
-        {...register('effectiveDate')}
-      />
-      <Input label="Expiry Date" type="date" {...register('expiryDate')} />
-
-      <Input
-        label="Loss Date"
-        type="date"
-        required
-        error={errors.lossDate?.message}
-        {...register('lossDate', { required: 'Loss date is required' })}
-      />
+      <div className="md:col-span-3">
+        <p className="mb-3 text-sm font-medium text-muted-foreground">Policy and loss dates</p>
+        <div className="grid grid-cols-1 gap-x-8 gap-y-5 md:grid-cols-3">
+          <Input
+            label="Effective Date"
+            type="date"
+            {...register('effectiveDate')}
+          />
+          <Input label="Expiry Date" type="date" {...register('expiryDate')} />
+          <Input
+            label="Loss Date"
+            type="date"
+            required
+            error={errors.lossDate?.message}
+            {...register('lossDate', { required: 'Loss date is required' })}
+          />
+        </div>
+      </div>
       <Input
         label="Deductible"
         type="number"
@@ -1073,7 +1089,10 @@ function CustomerInformationSection({
   const postalLabelText = postalCodeLabel(customerCountry);
 
   return (
-    <Section title="Customer Information">
+    <Section
+      title="Customer Information"
+      description="Who the vehicle belongs to. Use Existing Client Search above to autofill a returning customer."
+    >
       <Input
         label="First Name"
         required
@@ -1327,7 +1346,39 @@ function VehicleInformationSection({
   }
 
   return (
-    <Section title="Vehicle Information">
+    <Section
+      title="Vehicle Information"
+      description="Paste the VIN and click Look up to auto-fill the car, or enter the details manually."
+    >
+      <div className="flex flex-col gap-1.5">
+        <Input
+          label="VIN"
+          placeholder="1HGBH41JXMN109186"
+          helperText="Fastest way to fill the vehicle — paste it and click Look up."
+          error={errors.vehicleVin?.message}
+          {...register('vehicleVin', {
+            // Real VINs are 17 chars and never use I / O / Q (to avoid
+            // confusion with 1 / 0). Strict regex catches typos a length-only
+            // check would miss.
+            pattern: {
+              value: /^[A-HJ-NPR-Z0-9]{17}$/i,
+              message: 'VIN must be 17 characters, excluding I, O, Q',
+            },
+          })}
+        />
+        {/* GB-style VIN fast-path — decodes via the external service and fills
+            Year / Make / Model / Body Style in one click. */}
+        <Button
+          type="button"
+          variant="primary"
+          size="sm"
+          isLoading={vinLoading}
+          onClick={() => void handleVinLookup()}
+          className="self-start"
+        >
+          Look up VIN
+        </Button>
+      </div>
       <Input
         label="Year"
         type="number"
@@ -1413,32 +1464,6 @@ function VehicleInformationSection({
         }
         onChange={(text) => setValue('vehicleBodyStyle', text, { shouldDirty: true })}
       />
-      <div className="flex flex-col gap-1.5">
-        <Input
-          label="VIN"
-          placeholder="1HGBH41JXMN109186"
-          error={errors.vehicleVin?.message}
-          {...register('vehicleVin', {
-            // Real VINs are 17 chars and never use I / O / Q (to avoid
-            // confusion with 1 / 0). Strict regex catches typos that a
-            // length-only check would miss.
-            pattern: {
-              value: /^[A-HJ-NPR-Z0-9]{17}$/i,
-              message: 'VIN must be 17 characters, excluding I, O, Q',
-            },
-          })}
-        />
-        {/* GB-style VIN fast-path — decodes via the external service and
-            fills Year / Make / Model / Body Style in one click. */}
-        <button
-          type="button"
-          onClick={() => void handleVinLookup()}
-          disabled={vinLoading}
-          className="self-start text-sm font-medium text-blue-600 hover:underline disabled:opacity-50"
-        >
-          {vinLoading ? 'Looking up…' : 'Lookup VIN'}
-        </button>
-      </div>
       <Input
         label="License Plate Number"
         placeholder="ABC-1234"
@@ -1467,6 +1492,9 @@ function WorkOrderNotesSection({
   return (
     <section className="rounded-lg bg-secondary p-6">
       <h2 className="text-lg font-semibold text-foreground">Work Order Notes</h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Notes for the workshop (external) and internal-only notes.
+      </p>
 
       <div className="mt-6 flex flex-col gap-5">
         <Textarea
