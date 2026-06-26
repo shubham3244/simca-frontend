@@ -8,7 +8,7 @@ export function CallCenterLayout() {
       <CallCenterSidebar />
       <div className="flex h-full min-w-0 flex-1 flex-col">
         <CallCenterTopbar />
-        <main className="flex-1 overflow-y-auto overflow-x-hidden p-6">
+        <main className="cc-surfaces flex-1 overflow-y-auto overflow-x-hidden bg-[#F4F6FA] p-6">
           <Outlet />
         </main>
       </div>

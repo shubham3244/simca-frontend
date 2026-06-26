@@ -131,3 +131,17 @@
     cursor: pointer;
   }
 }
+
+/* Call Center portal surface treatment — scoped to .cc-surfaces (applied to the
+   portal's <main>, see CallCenterLayout). Flips the default gray-card-on-white
+   look to white cards on a light-gray page: cards + inputs become white and
+   borders get a touch more definition. The page gray is set on <main> itself.
+   --background is intentionally NOT overridden (it's used by chips, popovers,
+   footers and other genuinely-white elements). Other portals don't carry this
+   class, so they're untouched. */
+.cc-surfaces {
+  --card: #ffffff;
+  --secondary: #ffffff;
+  --input-background: #ffffff;
+  --border: #D9DEE7;
+}

@@ -699,7 +699,7 @@ export function NewClaimPage() {
             </svg>
           }
         >
-          {isSaved ? 'Abort claim' : 'Cancel'}
+          {isSaved ? 'Discard claim' : 'Cancel'}
         </Button>
       </div>
 
@@ -2019,7 +2019,7 @@ function FormFooter({
             : undefined
         }
       >
-        {isSaved ? 'Abort claim' : 'Cancel'}
+        {isSaved ? 'Discard claim' : 'Cancel'}
       </Button>
     </div>
   );
