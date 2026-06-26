@@ -12,6 +12,7 @@ import { Button } from '../../../components/ui/Button';
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
+import { Dropdown, DropdownItem } from '../../../components/ui/Dropdown';
 import { STATUS_ORDER, StatusBadge, statusLabel } from '../../../components/ui/StatusBadge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/Tabs';
 import { Textarea } from '../../../components/ui/Textarea';
@@ -102,38 +103,42 @@ interface NewClaimFormValues {
   internalNotes: string;
 }
 
-/** Fields the work order requires before it can be sent — mirrors the hard gate
- *  in SendWorkOrderModal.findMissingRequiredFields, but checked LIVE against the
- *  form so the CSR sees what's outstanding while editing instead of only at Send.
- *  Keep in sync with that gate. (Replacement Cost is on the legacy list too, but
- *  it's enforced as a required selection at save — see the form field — since a
- *  saved boolean has no "unset" state to re-check here.) */
-function fieldsNeededToSend(v: NewClaimFormValues, hasBillableLine: boolean): string[] {
-  const missing: string[] = [];
-  if (!v.causeOfClaim.trim())          missing.push('Cause of Claim');
-  if (!v.lossDate)                     missing.push('Loss Date');
-  if (!v.effectiveDate)                missing.push('Effective Date');
-  if (!v.expiryDate)                   missing.push('Expiry Date');
-  if (!v.source)                       missing.push('Source');
-  if (!v.policyNumber.trim())          missing.push('Policy Number');
-  if (!v.customerFirstName.trim())     missing.push('First Name');
-  if (!v.customerLastName.trim())      missing.push('Last Name');
-  if (!v.customerAddress.trim())       missing.push('Address');
-  if (!v.customerCity.trim())          missing.push('City');
-  if (!v.customerProvinceState.trim()) missing.push('Province/State');
-  if (!v.customerPostalCode.trim())    missing.push('Postal Code');
-  if (!v.vehicleMake.trim())           missing.push('Vehicle Make');
-  if (!v.vehicleModel.trim())          missing.push('Vehicle Model');
-  // Match the hard gate (SendWorkOrderModal: !year || year === 0): reject blank,
-  // '0', and non-numeric so the live checklist and the Send gate never disagree.
-  if (!v.vehicleYear.trim() || !Number(v.vehicleYear)) missing.push('Vehicle Year');
-  if (!v.vehicleLicensePlate.trim())   missing.push('License Plate Number');
-  if (!v.vehicleVin.trim())            missing.push('VIN');
-  // Akash (2026-06-26): the work order needs at least one part/charge (or a
-  // non-zero estimate) before it can be sent — mirrors the hard gate in
-  // SendWorkOrderModal.findMissingRequiredFields.
-  if (!hasBillableLine)                missing.push('At least one part or charge');
-  return missing;
+/** The two requirement tiers, surfaced as live checklists on the form so the CSR
+ *  sees progress instead of a comma-run paragraph. SAVE = the minimum to persist
+ *  the record (mirrors the form's required fields). SEND = everything else the
+ *  work order needs (mirrors SendWorkOrderModal.findMissingRequiredFields), minus
+ *  the save-tier fields so the lists don't overlap. Field membership is the
+ *  legacy required-set (pending Julie) — only the presentation changed. */
+type ChecklistItem = { label: string; done: boolean };
+
+function saveChecklist(v: NewClaimFormValues): ChecklistItem[] {
+  return [
+    { label: 'Carrier',          done: v.carrier.trim() !== '' },
+    { label: 'Workshop / Shop',  done: v.shopId.trim() !== '' },
+    { label: 'Loss Date',        done: v.lossDate !== '' },
+    { label: 'Replacement Cost', done: v.replacementCost !== '' },
+    { label: 'First Name',       done: v.customerFirstName.trim() !== '' },
+    { label: 'Last Name',        done: v.customerLastName.trim() !== '' },
+  ];
+}
+
+function sendChecklist(v: NewClaimFormValues, hasBillableLine: boolean): ChecklistItem[] {
+  return [
+    { label: 'Cause of Claim', done: v.causeOfClaim.trim() !== '' },
+    { label: 'Effective Date', done: v.effectiveDate !== '' },
+    { label: 'Expiry Date',    done: v.expiryDate !== '' },
+    { label: 'Policy Number',  done: v.policyNumber.trim() !== '' },
+    { label: 'Address',        done: v.customerAddress.trim() !== '' },
+    { label: 'City',           done: v.customerCity.trim() !== '' },
+    { label: 'Province/State', done: v.customerProvinceState.trim() !== '' },
+    { label: 'Postal Code',    done: v.customerPostalCode.trim() !== '' },
+    { label: 'Vehicle Make',   done: v.vehicleMake.trim() !== '' },
+    { label: 'Vehicle Model',  done: v.vehicleModel.trim() !== '' },
+    { label: 'Vehicle Year',   done: v.vehicleYear.trim() !== '' && Number(v.vehicleYear) > 0 },
+    { label: 'License Plate',  done: v.vehicleLicensePlate.trim() !== '' },
+    { label: 'VIN',            done: v.vehicleVin.trim() !== '' },
+    { label: 'At least one part or charge', done: hasBillableLine },
+  ];
 }
 
 const CARRIERS = ['State Farm', 'Geico', 'Allstate', 'Progressive', 'Liberty Mutual', 'BCAA Insurance'];
@@ -410,7 +415,12 @@ export function NewClaimPage() {
     (savedClaim?.parts.length ?? 0) > 0 ||
     (savedClaim?.labour.length ?? 0) > 0 ||
     (savedClaim?.totalEstimate ?? 0) > 0;
-  const missingToSend = fieldsNeededToSend(watch(), hasBillableLine);
+  const formValues = watch();
+  const saveItems  = saveChecklist(formValues);
+  const sendItems  = sendChecklist(formValues, hasBillableLine);
+  const saveDone   = saveItems.filter((f) => f.done).length;
+  const sendDone   = sendItems.filter((f) => f.done).length;
+  const sendReady  = saveDone === saveItems.length && sendDone === sendItems.length;
   const internalNotesWords = countWords(watch('internalNotes'));
 
   const handleCancel = async () => {
@@ -567,37 +577,32 @@ export function NewClaimPage() {
           {isSaved ? (
             <>
               <p className="text-sm font-medium text-muted-foreground">Claim</p>
-              {/* Status pill inline beside the control number — at-a-glance and
-                  vertically centred (no floating caption). Refreshes live, e.g.
-                  flips to In Process the moment the work order is sent. */}
-              <div className="mt-1 flex flex-wrap items-center gap-3">
-                <h1 className="text-3xl font-bold tracking-tight text-foreground">
-                  {savedClaim!.controlNo}
-                </h1>
-                {savedClaim!.status && <StatusBadge status={savedClaim!.status} />}
-              </div>
+              <h1 className="mt-1 text-3xl font-bold tracking-tight text-foreground">
+                {savedClaim!.controlNo}
+              </h1>
             </>
           ) : (
             <h1 className="text-3xl font-bold tracking-tight text-foreground">New Claim</h1>
           )}
         </div>
 
-        {/* Akash (2026-06-26): status is editable from the top too, so a CSR on
-            the Parts & Invoice tab needn't switch back to Claim Info to change
-            it. The inline badge above stays for at-a-glance; this is the
-            control. Sits in the header's right slot — outside the tabs. */}
-        {isSaved && savedClaim!.status && canEditStatus && (
-          <div className="w-full sm:w-56">
-            <Select
-              label="Status"
-              value={savedClaim!.status}
-              disabled={statusSaving}
-              onChange={(e) => handleStatusChange(e.target.value as ClaimDetail['status'])}
-            >
-              {STATUS_ORDER.map((s) => (
-                <option key={s} value={s}>{statusLabel(s)}</option>
-              ))}
-            </Select>
+        {/* Single status control (Akash 2026-06-26): one clickable pill, top-right
+            and tab-independent — display + control in one. No inline badge, no
+            separate dropdown, no status field in the form body. */}
+        {isSaved && savedClaim!.status && (
+          <div className="flex flex-col gap-1 sm:items-end">
+            <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Status
+            </span>
+            {canEditStatus ? (
+              <StatusPillMenu
+                status={savedClaim!.status}
+                saving={statusSaving}
+                onChange={handleStatusChange}
+              />
+            ) : (
+              <StatusBadge status={savedClaim!.status} />
+            )}
           </div>
         )}
       </header>
@@ -637,11 +642,11 @@ export function NewClaimPage() {
           Existing Client Search
         </Button>
         <Button
-          variant="outline"
+          variant="primary"
           size="sm"
           onClick={() => setSendOpen(true)}
-          disabled={!isSaved}
-          title={!isSaved ? GATED_TOOLTIP : undefined}
+          disabled={!isSaved || !sendReady}
+          title={!isSaved ? GATED_TOOLTIP : !sendReady ? 'Complete the "To send the work order" checklist first' : undefined}
           leftIcon={
             <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -713,23 +718,43 @@ export function NewClaimPage() {
               className="flex flex-col gap-6"
               noValidate
             >
-              {isSaved && missingToSend.length > 0 && (
-                <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3">
-                  <p className="text-sm text-blue-900">
-                    <span className="font-semibold">Required before the work order can be sent:</span>{' '}
-                    {missingToSend.join(' · ')}
-                  </p>
-                  <p className="mt-1 text-xs text-blue-900/70">
-                    Complete these (save fields with Save changes; add a part in the Parts section) — Send Work Order is blocked until they're done.
-                  </p>
+              {isSaved && (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="rounded-lg border border-border bg-background p-4">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-foreground">To save this claim</h3>
+                      <span className="shrink-0 text-xs font-medium text-muted-foreground">{saveDone} of {saveItems.length} done</span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-muted-foreground">The minimum to keep the record.</p>
+                    <ul className="mt-3 space-y-1.5">
+                      {saveItems.map((f) => (
+                        <li key={f.label} className="flex items-center gap-2 text-sm">
+                          <span className={`flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] leading-none ${f.done ? 'bg-emerald-500 text-white' : 'border border-border'}`}>
+                            {f.done ? '✓' : ''}
+                          </span>
+                          <span className={f.done ? 'text-muted-foreground line-through' : 'text-foreground'}>{f.label}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="rounded-lg border border-border bg-background p-4">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-foreground">To send the work order</h3>
+                      <span className="shrink-0 text-xs font-medium text-muted-foreground">{sendDone} of {sendItems.length}</span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-muted-foreground">Send Work Order stays disabled until these are complete.</p>
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {sendItems.map((f) => (
+                        <span key={f.label} className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs ${f.done ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}>
+                          {f.label}{f.done ? ' ✓' : ''}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
-              <p className="text-xs text-muted-foreground">
-                Fields marked <span className="text-destructive">*</span> are required to save. The rest can be filled now or before you send the work order.
-              </p>
               <ClaimInformationSection
                 controlNo={savedClaim?.controlNo}
-                status={savedClaim?.status ?? null}
                 register={register}
                 watch={watch}
                 errors={errors}
@@ -877,6 +902,52 @@ export function NewClaimPage() {
 // Sections
 // ───────────────────────────────────────────────────────────
 
+/** Single status control for the claim header: a clickable status pill that
+ *  opens the status menu (display + control in one). Replaces the old inline
+ *  badge + separate dropdown + form-body status field. */
+function StatusPillMenu({
+  status,
+  saving,
+  onChange,
+}: {
+  status:   ClaimDetail['status'];
+  saving:   boolean;
+  onChange: (next: ClaimDetail['status']) => void;
+}) {
+  return (
+    <Dropdown
+      align="right"
+      panelClassName="w-52"
+      trigger={({ toggle, isOpen }) => (
+        <button
+          type="button"
+          onClick={toggle}
+          disabled={saving}
+          aria-haspopup="menu"
+          aria-expanded={isOpen}
+          aria-label="Change claim status"
+          className="inline-flex items-center gap-1.5 rounded-full focus:outline-none focus:ring-2 focus:ring-ring/30 disabled:opacity-60"
+        >
+          <StatusBadge status={status} />
+          <svg className="size-4 text-muted-foreground" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+            <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.06l3.71-3.83a.75.75 0 011.08 1.04l-4.25 4.39a.75.75 0 01-1.08 0L5.21 8.27a.75.75 0 01.02-1.06z" clipRule="evenodd" />
+          </svg>
+        </button>
+      )}
+    >
+      {(close) => (
+        <>
+          {STATUS_ORDER.map((s) => (
+            <DropdownItem key={s} onClick={() => { close(); onChange(s); }}>
+              <StatusBadge status={s} />
+            </DropdownItem>
+          ))}
+        </>
+      )}
+    </Dropdown>
+  );
+}
+
 function Section({
   title,
   description,
@@ -906,7 +977,6 @@ interface RegisterProps {
 
 function ClaimInformationSection({
   controlNo,
-  status,
   register,
   watch,
   errors,
@@ -916,7 +986,6 @@ function ClaimInformationSection({
 }: RegisterProps & {
   watch:              UseFormWatch<NewClaimFormValues>;
   controlNo:          string | undefined;
-  status:             ClaimDetail['status'] | null;
   shops:              ShopSummary[];
   shopsLoading:       boolean;
   /** When true (edit mode) Source + Workshop/Shop become read-only — these
@@ -942,12 +1011,6 @@ function ClaimInformationSection({
       {/* Control Number is BE-generated on save — render only when it exists
           so a draft form doesn't show a placeholder that looks like a bug. */}
       {controlNo && <ReadOnlyField label="Control Number" value={controlNo} />}
-      {/* Status is editable from the header dropdown (tab-independent) — shown
-          read-only here so there aren't two controls editing the same value. */}
-      <ReadOnlyField
-        label="Status"
-        value={controlNo && status ? statusLabel(status) : 'Open'}
-      />
       <Select
         label="Source"
         required
@@ -1922,7 +1985,7 @@ function FormFooter({
   isSaved: boolean;
 }) {
   return (
-    <div className="sticky bottom-0 -mx-6 mt-2 flex justify-end gap-3 border-t border-border bg-background px-6 py-4 print:hidden">
+    <div className="sticky bottom-0 -mx-6 mt-2 flex justify-end gap-3 border-t border-border bg-background px-6 py-4 shadow-[0_-6px_16px_-8px_rgba(15,23,42,0.12)] print:hidden">
       <Button
         type="submit"
         form="new-claim-form"
