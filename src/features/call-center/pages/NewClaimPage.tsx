@@ -171,17 +171,6 @@ function getTodayString(): string {
   return `${y}-${m}-${d}`;
 }
 
-// Yesterday (local) as yyyy-mm-dd — the latest allowed Loss Date. A loss must be
-// in the past: not today, not a future date (Akash/Darshan).
-function getYesterdayString(): string {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
 function defaultValues(): NewClaimFormValues {
   // Mock auto-generated control number — real backend would assign
   return {
@@ -1166,12 +1155,12 @@ function ClaimInformationSection({
           label="Loss Date"
           type="date"
           required
-          max={getYesterdayString()}
+          max={getTodayString()}
           error={errors.lossDate?.message}
           {...register('lossDate', {
             required: 'Loss date is required',
             validate: (value) =>
-              !value || value < getTodayString() || 'Loss Date must be before today (not today or a future date)',
+              !value || value <= getTodayString() || 'Loss Date cannot be in the future',
           })}
         />
       </FieldGroup>
