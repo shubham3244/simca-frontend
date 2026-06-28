@@ -93,11 +93,7 @@ export function PhoneInput({ label, value, onChange, error }: PhoneInputProps) {
         />
       </div>
 
-      {error ? (
-        <p className="text-xs text-destructive">{error}</p>
-      ) : (
-        <p className="text-xs text-muted-foreground">Auto-masks to (xxx) xxx-xxxx · 10 digits · stored as E.164</p>
-      )}
+      {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
   );
 }

@@ -87,7 +87,7 @@ export function DatePicker({
 
   const grid = useMemo(() => buildMonthGrid(view.year, view.month), [view]);
   const display = isoToDisplay(value);
-  const describedById = error ? `${inputId}-error` : `${inputId}-helper`;
+  const describedById = error ? `${inputId}-error` : undefined;
 
   const goMonth = (delta: number) => setView((v) => shiftMonth(v.year, v.month, delta));
 
@@ -259,13 +259,9 @@ export function DatePicker({
         )}
       </div>
 
-      {error ? (
+      {error && (
         <p id={`${inputId}-error`} className="text-xs text-destructive">
           {error}
-        </p>
-      ) : (
-        <p id={`${inputId}-helper`} className="text-xs text-muted-foreground">
-          dd-mm-yyyy
         </p>
       )}
     </div>
