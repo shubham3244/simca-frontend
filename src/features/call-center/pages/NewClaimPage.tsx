@@ -612,11 +612,20 @@ export function NewClaimPage() {
 
   // Manual save (footer button) — the first create, and the error-state retry.
   const onSubmit = async (values: NewClaimFormValues) => {
+    if (autoSaveInFlight.current) return; // a save/create is already running
+    autoSaveInFlight.current = true;
     try {
       await persist(values, false);
     } catch (err) {
+      setAutoSaveState('error');
       const message = (err as { message?: string })?.message ?? 'Failed to save claim';
       toast.error(message);
+    } finally {
+      autoSaveInFlight.current = false;
+      if (autoSavePending.current) {
+        autoSavePending.current = false;
+        void runAutoSaveRef.current();
+      }
     }
   };
 
@@ -626,24 +635,31 @@ export function NewClaimPage() {
   // saves that land while one is in flight.
   runAutoSaveRef.current = async () => {
     if (abandonedRef.current) return; // claim was aborted/discarded
-    if (!savedClaim || !savedClaim.customer.id) return;
-    if (JSON.stringify(getValues()) === lastSavedRef.current) {
-      // Reverted back to the saved state — clear any stale "unsaved"/"error" pill.
-      if (autoSaveState === 'error' || autoSaveState === 'unsaved') setAutoSaveState('saved');
+    if (savedClaim) {
+      if (!savedClaim.customer.id) return;
+      if (JSON.stringify(getValues()) === lastSavedRef.current) {
+        // Reverted back to the saved state — clear any stale "unsaved"/"error" pill.
+        if (autoSaveState === 'error' || autoSaveState === 'unsaved') setAutoSaveState('saved');
+        return;
+      }
+    } else if (!saveChecklist(getValues()).every((f) => f.done)) {
+      // Pre-create: only auto-create once every save-required field is present.
       return;
     }
     if (autoSaveInFlight.current) { autoSavePending.current = true; return; }
-    const valid = await trigger();
-    if (!valid) {
-      // Don't persist invalid data — but NEVER look silently saved (that would
-      // strand valid edits to other fields). Tell the CSR a field needs fixing.
-      setAutoSaveState('unsaved');
-      return;
-    }
-    if (JSON.stringify(getValues()) === lastSavedRef.current) return;
+    // Claim the slot BEFORE the async validation gap so a concurrent run can't
+    // slip through and double-create (two customers + two claims).
     autoSaveInFlight.current = true;
-    setAutoSaveState('saving');
     try {
+      const valid = await trigger();
+      if (!valid) {
+        // Don't persist invalid data — but NEVER look silently saved (that
+        // would strand valid edits to other fields). Flag the field to fix.
+        setAutoSaveState('unsaved');
+        return;
+      }
+      if (savedClaim && JSON.stringify(getValues()) === lastSavedRef.current) return;
+      setAutoSaveState('saving');
       await persist(getValues(), true);
     } catch {
       setAutoSaveState('error');
@@ -659,7 +675,6 @@ export function NewClaimPage() {
   // Debounced auto-save: subscribe once the claim exists; persist 1.2s after
   // the last field change.
   useEffect(() => {
-    if (!isSaved) return;
     const sub = watch(() => {
       if (autoSaveTimer.current) window.clearTimeout(autoSaveTimer.current);
       autoSaveTimer.current = window.setTimeout(() => {
@@ -670,7 +685,7 @@ export function NewClaimPage() {
       sub.unsubscribe();
       if (autoSaveTimer.current) window.clearTimeout(autoSaveTimer.current);
     };
-  }, [isSaved, watch]);
+  }, [watch]);
 
   return (
     <div className="flex flex-col gap-6 pb-24">
@@ -824,8 +839,7 @@ export function NewClaimPage() {
               className="flex flex-col gap-6"
               noValidate
             >
-              {isSaved && (
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <div className="rounded-lg border border-border bg-background p-4">
                     <div className="flex items-baseline justify-between gap-2">
                       <h3 className="text-sm font-semibold text-foreground">To save this claim</h3>
@@ -843,6 +857,7 @@ export function NewClaimPage() {
                       ))}
                     </ul>
                   </div>
+                  {isSaved && (
                   <div className="rounded-lg border border-border bg-background p-4">
                     <div className="flex items-baseline justify-between gap-2">
                       <h3 className="text-sm font-semibold text-foreground">To send the work order</h3>
@@ -857,8 +872,8 @@ export function NewClaimPage() {
                       ))}
                     </div>
                   </div>
+                  )}
                 </div>
-              )}
               <ClaimInformationSection
                 controlNo={savedClaim?.controlNo}
                 register={register}
@@ -1466,6 +1481,9 @@ function VehicleInformationSection({
   const [modelsLoading, setModelsLoading] = useState(false);
   const [stylesLoading, setStylesLoading] = useState(false);
   const [vinLoading,    setVinLoading]    = useState(false);
+  // The VIN we've already auto-looked-up, so a complete VIN fires the lookup
+  // once — not on every keystroke / re-render.
+  const autoVinRef = useRef('');
   // Distinguish a failed lookup (NAGS proxy 5xx / nags-api unreachable) from a
   // genuinely empty catalog result. Without this the combobox shows "No makes
   // for this year" on an outage, which reads as a data problem and hides that
@@ -1584,16 +1602,31 @@ function VehicleInformationSection({
     }
   }
 
+  // Auto-run the VIN lookup once a complete, valid VIN is present (pasted or
+  // typed) — no "Look up VIN" click needed. Fires once per VIN, never while a
+  // lookup is already in flight.
+  useEffect(() => {
+    const vin = (vinText ?? '').trim().toUpperCase();
+    if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return;
+    if (vin === autoVinRef.current || vinLoading) return;
+    const t = window.setTimeout(() => {
+      autoVinRef.current = vin;
+      void handleVinLookup();
+    }, 600);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vinText, vinLoading]);
+
   return (
     <Section
       title="Vehicle Information"
-      description="Paste the VIN and click Look up to auto-fill the car, or enter the details manually."
+      description="Paste the VIN to auto-fill the car, or enter the details manually."
     >
       <div className="flex flex-col gap-1.5">
         <Input
           label="VIN"
           placeholder="1HGBH41JXMN109186"
-          helperText="Fastest way to fill the vehicle — paste it and click Look up."
+          helperText="Fastest way to fill the vehicle — paste it and we'll look it up."
           error={errors.vehicleVin?.message}
           {...register('vehicleVin', {
             // Real VINs are 17 chars and never use I / O / Q (to avoid
