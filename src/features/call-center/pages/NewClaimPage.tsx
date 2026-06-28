@@ -1138,6 +1138,7 @@ function ClaimInformationSection({
         <Input
           label="Expiry Date"
           type="date"
+          min={getTodayString()}
           error={errors.expiryDate?.message}
           {...register('expiryDate', {
             validate: (value) =>
@@ -1148,6 +1149,7 @@ function ClaimInformationSection({
           label="Loss Date"
           type="date"
           required
+          max={getTodayString()}
           error={errors.lossDate?.message}
           {...register('lossDate', {
             required: 'Loss date is required',
