@@ -379,6 +379,13 @@ export function NewClaimPage() {
   const autoSavePending = useRef(false);
   const abandonedRef = useRef(false); // set once the claim is aborted/discarded
   const runAutoSaveRef = useRef<() => void>(() => {});
+  // Synchronous mirror of savedClaim — the source of truth for the
+  // create-vs-update decision. React state lags one render, but the auto-save
+  // coalescing replay runs in a finally BEFORE that render commits; reading
+  // state there would still see null and create a SECOND claim. persist sets
+  // this the instant a claim is created/updated, closing that window.
+  const savedClaimRef = useRef<ClaimDetail | null>(savedClaim);
+  savedClaimRef.current = savedClaim;
 
   // When customerCountry changes (user picks a different country), if the
   // current customerProvinceState isn't valid for the new country, clear
@@ -583,9 +590,11 @@ export function NewClaimPage() {
   // customer-block edits surface in the View Logs timeline.
   const persist = async (values: NewClaimFormValues, silent: boolean) => {
     const { customerPayload, claimUpdatableFields } = buildPayloads(values);
-    if (savedClaim && savedClaim.customer.id) {
-      await customersApi.update(savedClaim.customer.id, customerPayload, savedClaim.controlNo);
-      const claim = await claimsApi.update(savedClaim.controlNo, claimUpdatableFields);
+    const current = savedClaimRef.current;
+    if (current && current.customer.id) {
+      await customersApi.update(current.customer.id, customerPayload, current.controlNo);
+      const claim = await claimsApi.update(current.controlNo, claimUpdatableFields);
+      savedClaimRef.current = claim; // sync BEFORE the setState commits (replay-safe)
       setSavedClaim(claim);
       // Baseline to what we SENT (not getValues() post-await) so edits typed
       // during the round-trip aren't mistaken for already-saved.
@@ -603,6 +612,9 @@ export function NewClaimPage() {
       source:     values.source,
       ...claimUpdatableFields,
     });
+    // Sync the ref BEFORE the setState commits so the coalescing replay sees the
+    // claim and takes the UPDATE branch instead of creating a second one.
+    savedClaimRef.current = claim;
     setSavedClaim(claim);
     lastSavedRef.current = JSON.stringify(values);
     setAutoSaveState('saved');
@@ -635,8 +647,10 @@ export function NewClaimPage() {
   // saves that land while one is in flight.
   runAutoSaveRef.current = async () => {
     if (abandonedRef.current) return; // claim was aborted/discarded
-    if (savedClaim) {
-      if (!savedClaim.customer.id) return;
+    // Read the REF (synchronous), not savedClaim state — the replay below runs
+    // before the create's setState commits, so state would still be null here.
+    if (savedClaimRef.current) {
+      if (!savedClaimRef.current.customer.id) return;
       if (JSON.stringify(getValues()) === lastSavedRef.current) {
         // Reverted back to the saved state — clear any stale "unsaved"/"error" pill.
         if (autoSaveState === 'error' || autoSaveState === 'unsaved') setAutoSaveState('saved');
@@ -658,7 +672,7 @@ export function NewClaimPage() {
         setAutoSaveState('unsaved');
         return;
       }
-      if (savedClaim && JSON.stringify(getValues()) === lastSavedRef.current) return;
+      if (savedClaimRef.current && JSON.stringify(getValues()) === lastSavedRef.current) return;
       setAutoSaveState('saving');
       await persist(getValues(), true);
     } catch {
@@ -2208,7 +2222,7 @@ function FormFooter({
     <div className="sticky bottom-0 -mx-6 mt-2 flex items-center justify-between gap-3 border-t border-border bg-background px-6 py-4 shadow-[0_-6px_16px_-8px_rgba(15,23,42,0.12)] print:hidden">
       {/* Left: auto-save status (only once the claim exists). */}
       <div className="min-h-[1.25rem] text-sm">
-        {isSaved && <AutoSaveStatus state={autoSaveState} savedAt={autoSavedAt} onRetry={onRetry} />}
+        <AutoSaveStatus state={autoSaveState} savedAt={autoSavedAt} isSaved={isSaved} onRetry={onRetry} />
       </div>
       {/* Right: the first explicit save (pre-create) and discard/cancel. */}
       <div className="flex gap-3">
@@ -2238,10 +2252,12 @@ function FormFooter({
 function AutoSaveStatus({
   state,
   savedAt,
+  isSaved,
   onRetry,
 }: {
   state: 'idle' | 'saving' | 'saved' | 'error' | 'unsaved';
   savedAt: Date | null;
+  isSaved: boolean;
   onRetry: () => void;
 }) {
   if (state === 'unsaved') {
@@ -2275,6 +2291,18 @@ function AutoSaveStatus({
         <button type="button" onClick={onRetry} className="font-semibold underline underline-offset-2">
           Retry
         </button>
+      </span>
+    );
+  }
+  if (!isSaved) {
+    // Pre-create: the claim auto-creates once the required fields are filled.
+    return (
+      <span className="flex items-center gap-1.5 text-muted-foreground">
+        <svg className="size-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+          <circle cx="10" cy="10" r="7.5" />
+          <path d="M10 6v4l2.5 1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        Saves automatically once the required fields are complete
       </span>
     );
   }
