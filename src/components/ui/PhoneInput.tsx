@@ -28,7 +28,7 @@ export function PhoneInput({ label, value, onChange, error }: PhoneInputProps) {
 
       <div
         className={cn(
-          'flex h-10 items-stretch overflow-hidden rounded-md border bg-input-background',
+          'flex h-10 items-stretch rounded-md border bg-input-background',
           'focus-within:ring-2 focus-within:ring-offset-0',
           error
             ? 'border-destructive focus-within:border-destructive focus-within:ring-destructive/30'
@@ -45,10 +45,10 @@ export function PhoneInput({ label, value, onChange, error }: PhoneInputProps) {
               onClick={toggle}
               aria-haspopup="menu"
               aria-expanded={isOpen}
-              aria-label="Country code"
-              className="flex h-full shrink-0 items-center gap-1.5 border-r border-border px-3 text-sm text-foreground hover:bg-accent focus:outline-none"
+              aria-label={`Country selector, currently ${country.code} ${country.dial}`}
+              className="flex h-full shrink-0 items-center gap-1.5 rounded-l-md border-r border-border px-3 text-sm text-foreground hover:bg-accent focus:outline-none"
             >
-              <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-semibold text-muted-foreground">
+              <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-semibold text-muted-foreground">
                 {country.code}
               </span>
               <span>{country.dial}</span>
@@ -65,7 +65,7 @@ export function PhoneInput({ label, value, onChange, error }: PhoneInputProps) {
                   key={c.code}
                   onClick={() => { close(); onChange(toE164(c, digits)); }}
                   leftIcon={
-                    <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-semibold text-muted-foreground">
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-semibold text-muted-foreground">
                       {c.code}
                     </span>
                   }

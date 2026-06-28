@@ -12,6 +12,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '../../../components/ui/Button';
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
+import { DatePicker } from '../../../components/ui/DatePicker';
 import { Input } from '../../../components/ui/Input';
 import { PhoneInput } from '../../../components/ui/PhoneInput';
 import { Select } from '../../../components/ui/Select';
@@ -777,6 +778,7 @@ export function NewClaimPage() {
                 register={register}
                 watch={watch}
                 errors={errors}
+                control={control}
                 shops={shops}
                 shopsLoading={shopsLoading}
                 lockCreationFields={isSaved}
@@ -1014,6 +1016,7 @@ function ClaimInformationSection({
   register,
   watch,
   errors,
+  control,
   shops,
   shopsLoading,
   lockCreationFields,
@@ -1022,6 +1025,8 @@ function ClaimInformationSection({
   controlNo:          string | undefined;
   shops:              ShopSummary[];
   shopsLoading:       boolean;
+  /** Form control — needed for the Controller-wrapped DatePicker fields. */
+  control:            Control<NewClaimFormValues>;
   /** When true (edit mode) Source + Workshop/Shop become read-only — these
    *  fields are creation-only on the BE (UpdateClaimDto rejects them) so
    *  the UI must prevent edits to keep state honest. */
@@ -1136,32 +1141,53 @@ function ClaimInformationSection({
       </FieldGroup>
 
       <FieldGroup label="Policy & loss dates">
-        <Input
-          label="Effective Date"
-          type="date"
-          {...register('effectiveDate')}
+        <Controller
+          control={control}
+          name="effectiveDate"
+          render={({ field, fieldState }) => (
+            <DatePicker
+              label="Effective Date"
+              value={field.value}
+              onChange={field.onChange}
+              error={fieldState.error?.message}
+            />
+          )}
         />
-        <Input
-          label="Expiry Date"
-          type="date"
-          min={getTodayString()}
-          error={errors.expiryDate?.message}
-          {...register('expiryDate', {
+        <Controller
+          control={control}
+          name="expiryDate"
+          rules={{
             validate: (value) =>
               !value || value >= getTodayString() || 'Expiry Date must be today or later',
-          })}
+          }}
+          render={({ field, fieldState }) => (
+            <DatePicker
+              label="Expiry Date"
+              value={field.value}
+              onChange={field.onChange}
+              min={getTodayString()}
+              error={fieldState.error?.message}
+            />
+          )}
         />
-        <Input
-          label="Loss Date"
-          type="date"
-          required
-          max={getTodayString()}
-          error={errors.lossDate?.message}
-          {...register('lossDate', {
+        <Controller
+          control={control}
+          name="lossDate"
+          rules={{
             required: 'Loss date is required',
             validate: (value) =>
               !value || value <= getTodayString() || 'Loss Date cannot be in the future',
-          })}
+          }}
+          render={({ field, fieldState }) => (
+            <DatePicker
+              label="Loss Date"
+              required
+              value={field.value}
+              onChange={field.onChange}
+              max={getTodayString()}
+              error={fieldState.error?.message}
+            />
+          )}
         />
       </FieldGroup>
 
