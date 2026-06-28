@@ -371,12 +371,13 @@ export function NewClaimPage() {
   // Once the claim exists, edits persist in the background ~1.2s after the CSR
   // stops typing — no repeated "Save" clicks (Akash). The first save (create)
   // stays an explicit button because it needs the required fields valid.
-  const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved' | 'error' | 'unsaved'>('idle');
   const [autoSavedAt, setAutoSavedAt] = useState<Date | null>(null);
   const lastSavedRef = useRef('');
   const autoSaveTimer = useRef<number | null>(null);
   const autoSaveInFlight = useRef(false);
   const autoSavePending = useRef(false);
+  const abandonedRef = useRef(false); // set once the claim is aborted/discarded
   const runAutoSaveRef = useRef<() => void>(() => {});
 
   // When customerCountry changes (user picks a different country), if the
@@ -515,6 +516,10 @@ export function NewClaimPage() {
     if (!savedClaim) return;
     try {
       await claimsApi.abort(savedClaim.controlNo, { note });
+      // Stop any queued/next auto-save from re-touching the aborted claim.
+      abandonedRef.current = true;
+      if (autoSaveTimer.current) window.clearTimeout(autoSaveTimer.current);
+      autoSavePending.current = false;
       setAbortOpen(false);
       toast.success(`Claim ${savedClaim.controlNo} aborted`);
       navigate('/call-center/claims');
@@ -620,11 +625,21 @@ export function NewClaimPage() {
   // the form is valid, and something changed since the last save. Coalesces
   // saves that land while one is in flight.
   runAutoSaveRef.current = async () => {
+    if (abandonedRef.current) return; // claim was aborted/discarded
     if (!savedClaim || !savedClaim.customer.id) return;
-    if (JSON.stringify(getValues()) === lastSavedRef.current) return;
+    if (JSON.stringify(getValues()) === lastSavedRef.current) {
+      // Reverted back to the saved state — clear any stale "unsaved"/"error" pill.
+      if (autoSaveState === 'error' || autoSaveState === 'unsaved') setAutoSaveState('saved');
+      return;
+    }
     if (autoSaveInFlight.current) { autoSavePending.current = true; return; }
     const valid = await trigger();
-    if (!valid) return; // invalid — inline field errors are now visible; don't persist
+    if (!valid) {
+      // Don't persist invalid data — but NEVER look silently saved (that would
+      // strand valid edits to other fields). Tell the CSR a field needs fixing.
+      setAutoSaveState('unsaved');
+      return;
+    }
     if (JSON.stringify(getValues()) === lastSavedRef.current) return;
     autoSaveInFlight.current = true;
     setAutoSaveState('saving');
@@ -2153,7 +2168,7 @@ function FormFooter({
   onRetry: () => void;
   isSubmitting: boolean;
   isSaved: boolean;
-  autoSaveState: 'idle' | 'saving' | 'saved' | 'error';
+  autoSaveState: 'idle' | 'saving' | 'saved' | 'error' | 'unsaved';
   autoSavedAt: Date | null;
 }) {
   return (
@@ -2192,10 +2207,20 @@ function AutoSaveStatus({
   savedAt,
   onRetry,
 }: {
-  state: 'idle' | 'saving' | 'saved' | 'error';
+  state: 'idle' | 'saving' | 'saved' | 'error' | 'unsaved';
   savedAt: Date | null;
   onRetry: () => void;
 }) {
+  if (state === 'unsaved') {
+    return (
+      <span className="flex items-center gap-2 text-[#C77700]">
+        <svg className="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+          <path fillRule="evenodd" d="M10 2a8 8 0 100 16 8 8 0 000-16zM9 6h2v5H9V6zm0 7h2v2H9v-2z" clipRule="evenodd" />
+        </svg>
+        Not saved — fix the highlighted fields
+      </span>
+    );
+  }
   if (state === 'saving') {
     return (
       <span className="flex items-center gap-2 text-muted-foreground">
