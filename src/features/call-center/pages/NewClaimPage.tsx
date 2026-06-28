@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   useForm,
   Controller,
@@ -361,9 +361,23 @@ export function NewClaimPage() {
     setValue,
     reset,
     control,
+    getValues,
+    trigger,
   } = useForm<NewClaimFormValues>({
     defaultValues: initialFormValues,
   });
+
+  // ── Auto-save (post-create) ──────────────────────────────────────────────
+  // Once the claim exists, edits persist in the background ~1.2s after the CSR
+  // stops typing — no repeated "Save" clicks (Akash). The first save (create)
+  // stays an explicit button because it needs the required fields valid.
+  const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [autoSavedAt, setAutoSavedAt] = useState<Date | null>(null);
+  const lastSavedRef = useRef('');
+  const autoSaveTimer = useRef<number | null>(null);
+  const autoSaveInFlight = useRef(false);
+  const autoSavePending = useRef(false);
+  const runAutoSaveRef = useRef<() => void>(() => {});
 
   // When customerCountry changes (user picks a different country), if the
   // current customerProvinceState isn't valid for the new country, clear
@@ -390,6 +404,9 @@ export function NewClaimPage() {
         if (cancelled) return;
         reset(claimDetailToFormValues(claim));
         setSavedClaim(claim);
+        // Baseline the auto-save snapshot to the loaded values so a stray
+        // change notification can't re-persist an untouched claim.
+        lastSavedRef.current = JSON.stringify(getValues());
       })
       .catch((err) => {
         if (cancelled) return;
@@ -508,7 +525,9 @@ export function NewClaimPage() {
     }
   };
 
-  const onSubmit = async (values: NewClaimFormValues) => {
+  // Build the customer + claim payloads from form values. Shared by the manual
+  // save and the background auto-save.
+  const buildPayloads = (values: NewClaimFormValues) => {
     const customerPayload = {
       firstName:     values.customerFirstName,
       lastName:      values.customerLastName,
@@ -551,40 +570,92 @@ export function NewClaimPage() {
       internalNotes:       nonEmpty(values.internalNotes),
     };
 
+    return { customerPayload, claimUpdatableFields };
+  };
+
+  // Persist customer + claim. `silent` is the auto-save path (no toast). The
+  // claim controlNo is passed as the customer-update audit context so
+  // customer-block edits surface in the View Logs timeline.
+  const persist = async (values: NewClaimFormValues, silent: boolean) => {
+    const { customerPayload, claimUpdatableFields } = buildPayloads(values);
+    if (savedClaim && savedClaim.customer.id) {
+      await customersApi.update(savedClaim.customer.id, customerPayload, savedClaim.controlNo);
+      const claim = await claimsApi.update(savedClaim.controlNo, claimUpdatableFields);
+      setSavedClaim(claim);
+      // Baseline to what we SENT (not getValues() post-await) so edits typed
+      // during the round-trip aren't mistaken for already-saved.
+      lastSavedRef.current = JSON.stringify(values);
+      setAutoSaveState('saved');
+      setAutoSavedAt(new Date());
+      if (!silent) toast.success(`Updated — ${claim.controlNo}`);
+      return;
+    }
+    // First save — create both records.
+    const customer = await customersApi.create({ shopId: values.shopId, ...customerPayload });
+    const claim = await claimsApi.create({
+      shopId:     values.shopId,
+      customerId: customer.id,
+      source:     values.source,
+      ...claimUpdatableFields,
+    });
+    setSavedClaim(claim);
+    lastSavedRef.current = JSON.stringify(values);
+    setAutoSaveState('saved');
+    setAutoSavedAt(new Date());
+    if (!silent) toast.success(`Saved — ${claim.controlNo}`);
+  };
+
+  // Manual save (footer button) — the first create, and the error-state retry.
+  const onSubmit = async (values: NewClaimFormValues) => {
     try {
-      if (savedClaim && savedClaim.customer.id) {
-        // Edit mode — PATCH both. Pass savedClaim.controlNo as the claim
-        // context so the BE writes a 'customer.updated' audit row linked to
-        // this claim; that's what makes customer-block edits surface in the
-        // View Logs timeline.
-        await customersApi.update(
-          savedClaim.customer.id,
-          customerPayload,
-          savedClaim.controlNo,
-        );
-        const claim = await claimsApi.update(savedClaim.controlNo, claimUpdatableFields);
-        setSavedClaim(claim);
-        toast.success(`Updated — ${claim.controlNo}`);
-      } else {
-        // First save — create both records.
-        const customer = await customersApi.create({
-          shopId: values.shopId,
-          ...customerPayload,
-        });
-        const claim = await claimsApi.create({
-          shopId:     values.shopId,
-          customerId: customer.id,
-          source:     values.source,
-          ...claimUpdatableFields,
-        });
-        setSavedClaim(claim);
-        toast.success(`Saved — ${claim.controlNo}`);
-      }
+      await persist(values, false);
     } catch (err) {
       const message = (err as { message?: string })?.message ?? 'Failed to save claim';
       toast.error(message);
     }
   };
+
+  // Latest auto-save routine, held in a ref so the debounced watch callback
+  // never runs against a stale closure. Persists only when the claim exists,
+  // the form is valid, and something changed since the last save. Coalesces
+  // saves that land while one is in flight.
+  runAutoSaveRef.current = async () => {
+    if (!savedClaim || !savedClaim.customer.id) return;
+    if (JSON.stringify(getValues()) === lastSavedRef.current) return;
+    if (autoSaveInFlight.current) { autoSavePending.current = true; return; }
+    const valid = await trigger();
+    if (!valid) return; // invalid — inline field errors are now visible; don't persist
+    if (JSON.stringify(getValues()) === lastSavedRef.current) return;
+    autoSaveInFlight.current = true;
+    setAutoSaveState('saving');
+    try {
+      await persist(getValues(), true);
+    } catch {
+      setAutoSaveState('error');
+    } finally {
+      autoSaveInFlight.current = false;
+      if (autoSavePending.current) {
+        autoSavePending.current = false;
+        void runAutoSaveRef.current();
+      }
+    }
+  };
+
+  // Debounced auto-save: subscribe once the claim exists; persist 1.2s after
+  // the last field change.
+  useEffect(() => {
+    if (!isSaved) return;
+    const sub = watch(() => {
+      if (autoSaveTimer.current) window.clearTimeout(autoSaveTimer.current);
+      autoSaveTimer.current = window.setTimeout(() => {
+        void runAutoSaveRef.current();
+      }, 1200);
+    });
+    return () => {
+      sub.unsubscribe();
+      if (autoSaveTimer.current) window.clearTimeout(autoSaveTimer.current);
+    };
+  }, [isSaved, watch]);
 
   return (
     <div className="flex flex-col gap-6 pb-24">
@@ -872,8 +943,13 @@ export function NewClaimPage() {
       {/* Sticky footer */}
       <FormFooter
         onCancel={handleCancel}
+        onRetry={() => {
+          void runAutoSaveRef.current();
+        }}
         isSubmitting={isSubmitting}
         isSaved={isSaved}
+        autoSaveState={autoSaveState}
+        autoSavedAt={autoSavedAt}
       />
 
       <ClaimLogsModal
@@ -2067,33 +2143,91 @@ function PartsAndInvoiceTab({
 
 function FormFooter({
   onCancel,
+  onRetry,
   isSubmitting,
   isSaved,
+  autoSaveState,
+  autoSavedAt,
 }: {
   onCancel: () => void;
+  onRetry: () => void;
   isSubmitting: boolean;
   isSaved: boolean;
+  autoSaveState: 'idle' | 'saving' | 'saved' | 'error';
+  autoSavedAt: Date | null;
 }) {
   return (
-    <div className="sticky bottom-0 -mx-6 mt-2 flex justify-end gap-3 border-t border-border bg-background px-6 py-4 shadow-[0_-6px_16px_-8px_rgba(15,23,42,0.12)] print:hidden">
-      <Button
-        type="submit"
-        form="new-claim-form"
-        isLoading={isSubmitting}
-      >
-        {isSaved ? 'Save changes' : 'Save & Continue'}
-      </Button>
-      <Button
-        variant="outline"
-        onClick={onCancel}
-        className={
-          isSaved
-            ? 'text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive focus-visible:ring-destructive'
-            : undefined
-        }
-      >
-        {isSaved ? 'Discard claim' : 'Cancel'}
-      </Button>
+    <div className="sticky bottom-0 -mx-6 mt-2 flex items-center justify-between gap-3 border-t border-border bg-background px-6 py-4 shadow-[0_-6px_16px_-8px_rgba(15,23,42,0.12)] print:hidden">
+      {/* Left: auto-save status (only once the claim exists). */}
+      <div className="min-h-[1.25rem] text-sm">
+        {isSaved && <AutoSaveStatus state={autoSaveState} savedAt={autoSavedAt} onRetry={onRetry} />}
+      </div>
+      {/* Right: the first explicit save (pre-create) and discard/cancel. */}
+      <div className="flex gap-3">
+        {!isSaved && (
+          <Button type="submit" form="new-claim-form" isLoading={isSubmitting}>
+            Save claim
+          </Button>
+        )}
+        <Button
+          variant="outline"
+          onClick={onCancel}
+          className={
+            isSaved
+              ? 'text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive focus-visible:ring-destructive'
+              : undefined
+          }
+        >
+          {isSaved ? 'Discard claim' : 'Cancel'}
+        </Button>
+      </div>
     </div>
+  );
+}
+
+// Auto-save status pill shown in the footer once the claim exists. Replaces the
+// old "Save changes" button — edits persist automatically (Akash).
+function AutoSaveStatus({
+  state,
+  savedAt,
+  onRetry,
+}: {
+  state: 'idle' | 'saving' | 'saved' | 'error';
+  savedAt: Date | null;
+  onRetry: () => void;
+}) {
+  if (state === 'saving') {
+    return (
+      <span className="flex items-center gap-2 text-muted-foreground">
+        <svg className="size-3.5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" strokeOpacity="0.25" />
+          <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+        </svg>
+        Saving…
+      </span>
+    );
+  }
+  if (state === 'error') {
+    return (
+      <span className="flex items-center gap-2 text-destructive">
+        <svg className="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+          <path fillRule="evenodd" d="M10 2a8 8 0 100 16 8 8 0 000-16zM9 6h2v5H9V6zm0 7h2v2H9v-2z" clipRule="evenodd" />
+        </svg>
+        Couldn’t save changes
+        <button type="button" onClick={onRetry} className="font-semibold underline underline-offset-2">
+          Retry
+        </button>
+      </span>
+    );
+  }
+  return (
+    <span className="flex items-center gap-1.5 text-muted-foreground">
+      <svg className="size-4 text-[#0F9D58]" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+        <path fillRule="evenodd" d="M16.7 5.3a1 1 0 010 1.4l-7.5 7.5a1 1 0 01-1.42 0l-3.5-3.5a1 1 0 011.42-1.42l2.79 2.8 6.8-6.8a1 1 0 011.41 0z" clipRule="evenodd" />
+      </svg>
+      {savedAt
+        ? `Auto-saved · ${savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+        : 'All changes saved'}
+    </span>
   );
 }
