@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   useForm,
+  Controller,
+  type Control,
   type UseFormRegister,
   type UseFormWatch,
   type UseFormSetValue,
@@ -11,6 +13,7 @@ import { toast } from 'sonner';
 import { Button } from '../../../components/ui/Button';
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { Input } from '../../../components/ui/Input';
+import { PhoneInput } from '../../../components/ui/PhoneInput';
 import { Select } from '../../../components/ui/Select';
 import { Dropdown, DropdownItem } from '../../../components/ui/Dropdown';
 import { STATUS_ORDER, StatusBadge, statusLabel } from '../../../components/ui/StatusBadge';
@@ -18,6 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui
 import { Textarea } from '../../../components/ui/Textarea';
 import { useAppSelector } from '../../../hooks/useAppStore';
 import { useCountry } from '../../../store/country.slice';
+import { isPhoneComplete } from '../../../utils/phone';
 import {
   COUNTRIES,
   POSTAL_CODE_REGEX,
@@ -165,6 +169,17 @@ function getTodayString(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+// Yesterday (local) as yyyy-mm-dd — the latest allowed Loss Date. A loss must be
+// in the past: not today, not a future date (Akash/Darshan).
+function getYesterdayString(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 function defaultValues(): NewClaimFormValues {
@@ -355,6 +370,7 @@ export function NewClaimPage() {
     watch,
     setValue,
     reset,
+    control,
   } = useForm<NewClaimFormValues>({
     defaultValues: initialFormValues,
   });
@@ -779,6 +795,7 @@ export function NewClaimPage() {
               <CustomerInformationSection
                 register={register}
                 errors={errors}
+                control={control}
                 customerCountry={watchedCountry as CountryCode | ''}
               />
               <VehicleInformationSection
@@ -1149,12 +1166,12 @@ function ClaimInformationSection({
           label="Loss Date"
           type="date"
           required
-          max={getTodayString()}
+          max={getYesterdayString()}
           error={errors.lossDate?.message}
           {...register('lossDate', {
             required: 'Loss date is required',
             validate: (value) =>
-              !value || value <= getTodayString() || 'Loss Date cannot be in the future',
+              !value || value < getTodayString() || 'Loss Date must be before today (not today or a future date)',
           })}
         />
       </FieldGroup>
@@ -1184,8 +1201,11 @@ function ClaimInformationSection({
 function CustomerInformationSection({
   register,
   errors,
+  control,
   customerCountry,
 }: RegisterProps & {
+  /** Form control — needed for the Controller-wrapped Phone field. */
+  control: Control<NewClaimFormValues>;
   /** Watched value of customerCountry — drives the dynamic Province/State
    *  option list, the Postal Code label, and the Postal Code regex. */
   customerCountry: CountryCode | '';
@@ -1271,17 +1291,21 @@ function CustomerInformationSection({
           },
         })}
       />
-      <Input
-        label="Phone"
-        type="tel"
-        placeholder="(555) 123-4567"
-        error={errors.customerPhone?.message}
-        {...register('customerPhone', {
-          pattern: {
-            value: /^[\d\s()+-]{7,20}$/,
-            message: 'Enter a valid phone number',
-          },
-        })}
+      <Controller
+        control={control}
+        name="customerPhone"
+        rules={{
+          validate: (value) =>
+            isPhoneComplete(value) || 'Enter a 10-digit phone number',
+        }}
+        render={({ field, fieldState }) => (
+          <PhoneInput
+            label="Phone"
+            value={field.value}
+            onChange={field.onChange}
+            error={fieldState.error?.message}
+          />
+        )}
       />
     </Section>
   );
