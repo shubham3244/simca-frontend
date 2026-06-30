@@ -1218,11 +1218,15 @@ function ClaimInformationSection({
       </FieldGroup>
 
       <FieldGroup label="Policy & coverage">
-        <Input
+        {/* Claim Number is assigned by the insurer after submission — the CSR
+            doesn't have it at creation, so the input is hidden here. The field,
+            its default, edit-load and payload mapping stay, so a claim number
+            added later is preserved. Re-enable if the workflow changes. */}
+        {/* <Input
           label="Claim Number"
           placeholder="CLM-2024-12345"
           {...register('claimNumber')}
-        />
+        /> */}
         <div className="flex flex-col gap-1">
           <Input
             label="Policy Number"
