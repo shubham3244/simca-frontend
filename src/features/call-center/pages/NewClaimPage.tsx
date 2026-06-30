@@ -1623,13 +1623,21 @@ function VehicleInformationSection({
     const vin = (vinText ?? '').trim().toUpperCase();
     if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return;
     if (vin === autoVinRef.current || vinLoading) return;
+    // Don't re-decode a vehicle that's already resolved (Akash: a pre-filled
+    // VIN on an edit-mode load / form refresh must NOT re-run the lookup). Only
+    // a fresh VIN on an unresolved vehicle auto-decodes; otherwise the manual
+    // "Look up VIN" button is still there to force it.
+    if ((makeText ?? '').trim() !== '') {
+      autoVinRef.current = vin; // treat the loaded VIN as already handled
+      return;
+    }
     const t = window.setTimeout(() => {
       autoVinRef.current = vin;
       void handleVinLookup();
     }, 600);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vinText, vinLoading]);
+  }, [vinText, vinLoading, makeText]);
 
   return (
     <Section
