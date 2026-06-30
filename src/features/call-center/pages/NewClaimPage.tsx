@@ -1556,6 +1556,9 @@ function VehicleInformationSection({
       toast.error('Enter a valid 17-character VIN first');
       return;
     }
+    // Mark this VIN handled so the auto-decode effect (and a racing debounce
+    // timer) won't fire a second concurrent lookup for it.
+    autoVinRef.current = vin;
     setVinLoading(true);
     try {
       const res = await vehiclesApi.vinLookup(vin);
@@ -1632,7 +1635,9 @@ function VehicleInformationSection({
       return;
     }
     const t = window.setTimeout(() => {
-      autoVinRef.current = vin;
+      // Re-check at fire time: a manual "Look up VIN" click during the debounce
+      // sets autoVinRef synchronously, so this guard skips the duplicate lookup.
+      if (vin === autoVinRef.current) return;
       void handleVinLookup();
     }, 600);
     return () => window.clearTimeout(t);

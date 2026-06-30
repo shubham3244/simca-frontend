@@ -63,10 +63,11 @@ async function request<T>(
   // first attempt had no side effect — safe to replay POST/PATCH too. If the
   // refresh fails (refresh token also dead), fall through and throw the 401 so
   // the caller logs the user out.
+  const path = endpoint.split('?')[0]; // exact-match the route, ignore querystring
   if (
     response.status === 401 &&
     allowRefresh &&
-    !NO_REFRESH.some((p) => endpoint.startsWith(p))
+    !NO_REFRESH.includes(path)
   ) {
     const refreshed = await attemptRefresh();
     if (refreshed) {
