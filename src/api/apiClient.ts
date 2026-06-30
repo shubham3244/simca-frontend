@@ -3,9 +3,44 @@ import type { ApiErrorResponse } from "../types/api.types";
 
 const BASE_URL = env.API_BASE_URL;
 
+// A 401 on these endpoints is a genuine auth failure (or would loop), so we
+// never try to refresh-and-replay them. Everything else, a 401 means the
+// 15-minute access token expired — refresh once and replay.
+const NO_REFRESH = [
+  '/auth/refresh',
+  '/auth/login',
+  '/auth/logout',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+];
+
+// Single in-flight refresh shared across concurrent 401s, so a burst of
+// requests triggers ONE POST /auth/refresh, not one per request.
+let refreshPromise: Promise<boolean> | null = null;
+
+function attemptRefresh(): Promise<boolean> {
+  if (!refreshPromise) {
+    refreshPromise = fetch(`${BASE_URL}/auth/refresh`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'ngrok-skip-browser-warning': 'true',
+      },
+      credentials: 'include',
+    })
+      .then((r) => r.ok)
+      .catch(() => false)
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+}
+
 async function request<T>(
   endpoint: string,
   options: RequestInit = {},
+  allowRefresh = true,
 ): Promise<T> {
   const headers: HeadersInit = {
     'Content-Type': "application/json",
@@ -23,6 +58,22 @@ async function request<T>(
   };
   const response = await fetch(`${BASE_URL}${endpoint}`, config);
 
+  // Access token expired (15-min TTL): silently rotate it via the refresh
+  // cookie and replay the request ONCE. The guard rejects pre-handler, so the
+  // first attempt had no side effect — safe to replay POST/PATCH too. If the
+  // refresh fails (refresh token also dead), fall through and throw the 401 so
+  // the caller logs the user out.
+  if (
+    response.status === 401 &&
+    allowRefresh &&
+    !NO_REFRESH.some((p) => endpoint.startsWith(p))
+  ) {
+    const refreshed = await attemptRefresh();
+    if (refreshed) {
+      return request<T>(endpoint, options, false);
+    }
+  }
+
   if (!response.ok) {
     const error: ApiErrorResponse = await response.json().catch(() => ({
       statusCode: response.status,
@@ -32,7 +83,7 @@ async function request<T>(
     throw error;
   }
   // Handle 204 No Content
-  if (response.status ===204) {
+  if (response.status === 204) {
     return {} as T;
   }
   return response.json();
@@ -48,7 +99,7 @@ export const apiClient = {
       body: body ? JSON.stringify(body) : undefined,
     });
   },
-  
+
   delete<T>(endpoint:string,options?:RequestInit){
     return request<T>(endpoint,{
         ...options,
