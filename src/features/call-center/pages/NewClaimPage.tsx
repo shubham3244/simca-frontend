@@ -34,6 +34,7 @@ import { claimsApi } from '../api/claims.api';
 import { customersApi } from '../api/customers.api';
 import { shopsApi, type ShopSummary } from '../api/shops.api';
 import { AbortClaimModal } from '../components/AbortClaimModal';
+import { AddressAutocomplete } from '../components/AddressAutocomplete';
 import { ClaimLogsModal } from '../components/ClaimLogsModal';
 import { PendingCsrAuditBanner } from '../components/PendingCsrAuditBanner';
 import { GenerateInvoiceModal } from '../components/GenerateInvoiceModal';
@@ -901,6 +902,7 @@ export function NewClaimPage() {
                 register={register}
                 errors={errors}
                 control={control}
+                setValue={setValue}
                 customerCountry={watchedCountry as CountryCode | ''}
               />
               <VehicleInformationSection
@@ -1340,10 +1342,13 @@ function CustomerInformationSection({
   register,
   errors,
   control,
+  setValue,
   customerCountry,
 }: RegisterProps & {
-  /** Form control — needed for the Controller-wrapped Phone field. */
+  /** Form control — needed for the Controller-wrapped Phone + Address fields. */
   control: Control<NewClaimFormValues>;
+  /** Lets the Address autocomplete fill city/province/postal/country on select. */
+  setValue: UseFormSetValue<NewClaimFormValues>;
   /** Watched value of customerCountry — drives the dynamic Province/State
    *  option list, the Postal Code label, and the Postal Code regex. */
   customerCountry: CountryCode | '';
@@ -1372,10 +1377,29 @@ function CustomerInformationSection({
         error={errors.customerLastName?.message}
         {...register('customerLastName', { required: 'Last name is required' })}
       />
-      <Input
-        label="Address"
-        placeholder="Street address"
-        {...register('customerAddress')}
+      <Controller
+        control={control}
+        name="customerAddress"
+        render={({ field }) => (
+          <AddressAutocomplete
+            label="Address"
+            placeholder="Start typing the street address…"
+            value={field.value}
+            onChange={field.onChange}
+            error={errors.customerAddress?.message}
+            onResolved={(a) => {
+              // Country first — a country change can clear an out-of-list
+              // province, so set it before the province/city/postal.
+              if (a.country === 'CA' || a.country === 'US' || a.country === 'AU') {
+                setValue('customerCountry', a.country, { shouldDirty: true });
+              }
+              field.onChange(a.streetAddress);
+              setValue('customerCity', a.city, { shouldDirty: true });
+              setValue('customerProvinceState', a.provinceState, { shouldDirty: true });
+              setValue('customerPostalCode', a.postalCode, { shouldDirty: true });
+            }}
+          />
+        )}
       />
       <Input label="City" placeholder="City" {...register('customerCity')} />
 
