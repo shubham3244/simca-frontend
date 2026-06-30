@@ -11,6 +11,7 @@ interface AddressAutocompleteProps {
   onChange: (text: string) => void;
   /** A suggestion was picked and resolved to a full address. */
   onResolved: (address: ResolvedAddress) => void;
+  onBlur?: () => void;
   error?: string;
   placeholder?: string;
 }
@@ -28,30 +29,34 @@ export function AddressAutocomplete({
   value,
   onChange,
   onResolved,
+  onBlur,
   error,
   placeholder,
 }: AddressAutocompleteProps) {
   const inputId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const debounceRef = useRef<number | null>(null);
-  // After a pick we set the value programmatically — skip the next fetch so the
-  // dropdown doesn't immediately reopen on the resolved street address.
-  const skipNextRef = useRef(false);
+  // Monotonic token: every fetch (autocomplete + details) captures it and drops
+  // its own result if a newer request/pick has since started — kills
+  // out-of-order suggestions and the type-while-resolving race.
+  const tokenRef = useRef(0);
+  // The street address we last filled from a pick; the effect skips re-searching
+  // it (robust vs. a one-shot flag that could get stuck).
+  const lastResolvedRef = useRef('');
   const [suggestions, setSuggestions] = useState<AddressSuggestion[]>([]);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
 
   // Debounced autocomplete as the user types.
   useEffect(() => {
-    if (skipNextRef.current) {
-      skipNextRef.current = false;
-      return;
-    }
+    // Don't re-search the value we just filled from a pick.
+    if (value.trim() === lastResolvedRef.current.trim()) return;
     if (debounceRef.current) window.clearTimeout(debounceRef.current);
     // Every state update happens inside the debounced callback (never
     // synchronously in the effect body) — keeps clear of set-state-in-effect.
     debounceRef.current = window.setTimeout(() => {
       const q = value.trim();
+      const token = ++tokenRef.current;
       if (q.length < 3) {
         setSuggestions([]);
         setOpen(false);
@@ -61,14 +66,18 @@ export function AddressAutocomplete({
       placesApi
         .autocomplete(q)
         .then((rows) => {
+          if (token !== tokenRef.current) return; // superseded by a newer request/pick
           setSuggestions(rows);
           setOpen(rows.length > 0);
         })
         .catch(() => {
+          if (token !== tokenRef.current) return;
           setSuggestions([]);
           setOpen(false);
         })
-        .finally(() => setLoading(false));
+        .finally(() => {
+          if (token === tokenRef.current) setLoading(false);
+        });
     }, 300);
     return () => {
       if (debounceRef.current) window.clearTimeout(debounceRef.current);
@@ -93,11 +102,16 @@ export function AddressAutocomplete({
   }, [open]);
 
   const pick = async (s: AddressSuggestion) => {
+    // Cancel any pending autocomplete and claim the latest token so a stale
+    // fetch or an earlier pick can't win once this resolves.
+    if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    const token = ++tokenRef.current;
     setOpen(false);
     setSuggestions([]);
     try {
       const addr = await placesApi.details(s.placeId);
-      skipNextRef.current = true; // onResolved sets the value; don't re-search it
+      if (token !== tokenRef.current) return; // a newer pick/keystroke superseded this
+      lastResolvedRef.current = addr.streetAddress; // effect won't re-search the filled street
       onResolved(addr);
     } catch {
       // Resolution failed — keep what the CSR typed; they can finish manually.
@@ -121,6 +135,7 @@ export function AddressAutocomplete({
           value={value}
           placeholder={placeholder}
           onChange={(e) => onChange(e.target.value)}
+          onBlur={onBlur}
           onFocus={() => suggestions.length > 0 && setOpen(true)}
           aria-invalid={error ? true : undefined}
           aria-autocomplete="list"

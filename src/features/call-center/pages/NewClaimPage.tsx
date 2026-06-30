@@ -1386,17 +1386,26 @@ function CustomerInformationSection({
             placeholder="Start typing the street address…"
             value={field.value}
             onChange={field.onChange}
+            onBlur={field.onBlur}
             error={errors.customerAddress?.message}
             onResolved={(a) => {
-              // Country first — a country change can clear an out-of-list
-              // province, so set it before the province/city/postal.
-              if (a.country === 'CA' || a.country === 'US' || a.country === 'AU') {
-                setValue('customerCountry', a.country, { shouldDirty: true });
-              }
               field.onChange(a.streetAddress);
+              // Only adopt country/city/province/postal for a country we support
+              // (autocomplete is already CA/US/AU-restricted server-side; this
+              // guards the edge so a foreign pick can't overwrite the rest).
+              if (a.country !== 'CA' && a.country !== 'US' && a.country !== 'AU') return;
+              setValue('customerCountry', a.country, { shouldDirty: true });
               setValue('customerCity', a.city, { shouldDirty: true });
-              setValue('customerProvinceState', a.provinceState, { shouldDirty: true });
               setValue('customerPostalCode', a.postalCode, { shouldDirty: true });
+              // Normalize the province to a real option code (Google may return a
+              // full name like "Queensland"); leave it blank if there's no match
+              // rather than set an unselectable value the clear-effect would wipe.
+              const opts = PROVINCES_STATES[a.country] ?? [];
+              const want = a.provinceState.trim().toLowerCase();
+              const match = opts.find(
+                (p) => p.code.toLowerCase() === want || p.name.toLowerCase() === want,
+              );
+              setValue('customerProvinceState', match ? match.code : '', { shouldDirty: true });
             }}
           />
         )}
