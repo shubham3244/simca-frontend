@@ -41,7 +41,7 @@ export function AbortClaimModal({ isOpen, onClose, onConfirm }: AbortClaimModalP
     <Modal
       isOpen={isOpen}
       onClose={submitting ? () => { /* block close while submitting */ } : onClose}
-      title="Are you sure you want to abort this claim?"
+      title="Are you sure you want to discard this claim?"
       maxWidth="sm"
       closeOnBackdropClick={!submitting}
     >
@@ -58,7 +58,7 @@ export function AbortClaimModal({ isOpen, onClose, onConfirm }: AbortClaimModalP
             value={note}
             onChange={(e) => setNote(e.target.value)}
             rows={4}
-            placeholder="Why is this claim being aborted?"
+            placeholder="Why is this claim being discarded?"
           />
         </div>
       </div>
@@ -72,7 +72,7 @@ export function AbortClaimModal({ isOpen, onClose, onConfirm }: AbortClaimModalP
             isLoading={submitting}
             onClick={() => void handleConfirm()}
           >
-            Abort this claim
+            Discard this claim
           </Button>
           <Button
             variant="outline"

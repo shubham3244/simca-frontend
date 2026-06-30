@@ -173,7 +173,6 @@ function getTodayString(): string {
 }
 
 function defaultValues(): NewClaimFormValues {
-  // Mock auto-generated control number — real backend would assign
   return {
     source: 'CSR',
     carrier: '',
