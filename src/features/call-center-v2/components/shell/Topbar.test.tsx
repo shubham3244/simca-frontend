@@ -9,7 +9,16 @@ import { authReducer } from '../../../auth/store/auth.slice';
 
 describe('call-center-v2 Topbar', () => {
   it('exposes a Log out action in the avatar menu', () => {
-    const store = configureStore({ reducer: { auth: authReducer } });
+    const store = configureStore({
+      reducer: { auth: authReducer },
+      preloadedState: {
+        auth: {
+          user: { id: 'u1', email: 'a@b.c', name: 'Dev Admin', role: 'ADMIN' as const, tenantId: 't1' },
+          isAuthenticated: true,
+          isLoading: false,
+        },
+      },
+    });
     render(
       <Provider store={store}>
         <MemoryRouter>
@@ -17,9 +26,10 @@ describe('call-center-v2 Topbar', () => {
         </MemoryRouter>
       </Provider>,
     );
-    // Menu is closed initially, then opens on clicking the avatar.
+    // Avatar shows the real logged-in user; menu opens on clicking it.
+    expect(screen.getByText('Dev Admin')).toBeInTheDocument();
     expect(screen.queryByText('Log out')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText('Sarah Johnson'));
+    fireEvent.click(screen.getByText('Dev Admin'));
     expect(screen.getByText('Log out')).toBeInTheDocument();
   });
 });

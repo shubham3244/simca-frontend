@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '../../../../utils/cn';
 import { Dropdown, DropdownItem } from '../../../../components/ui/Dropdown';
-import { useAppDispatch } from '../../../../hooks/useAppStore';
+import { useAppDispatch, useAppSelector } from '../../../../hooks/useAppStore';
+import { roleLabels } from '../../../../lib/permissions/roleHomePath';
 import { logoutThunk } from '../../../../features/auth/store/auth.slice';
 import { LOGGING_OUT_KEY, REDIRECT_AFTER_LOGIN_KEY } from '../../../../router/guards/RequireAuth';
 
@@ -49,6 +50,16 @@ export function Topbar() {
   const isDashboard = pathname === '/call-center-v2';
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
+  const user = useAppSelector((s) => s.auth.user);
+  const displayName = user?.name ?? 'Guest';
+  const roleLabel = user ? roleLabels[user.role] : 'Not signed in';
+  const initials =
+    displayName
+      .split(/\s+/)
+      .map((w) => w[0])
+      .slice(0, 2)
+      .join('')
+      .toUpperCase() || '?';
 
   const handleLogout = async () => {
     // Mirror ProfileMenu: don't let RequireAuth capture the current page as the
@@ -180,13 +191,13 @@ export function Topbar() {
             className="flex items-center gap-2 rounded-md border border-cc2-line bg-cc2-card px-2 py-1 hover:bg-cc2-line-2"
           >
             <span className="flex size-7 items-center justify-center rounded-full bg-cc2-violet-soft text-[11px] font-semibold uppercase text-cc2-violet">
-              SJ
+              {initials}
             </span>
             <span className="flex flex-col items-start leading-tight">
               <span className="text-[12px] font-semibold text-cc2-ink">
-                Sarah Johnson
+                {displayName}
               </span>
-              <span className="text-[10.5px] text-cc2-muted">CSR Agent</span>
+              <span className="text-[10.5px] text-cc2-muted">{roleLabel}</span>
             </span>
             <svg
               className="size-3.5 text-cc2-muted-2"
