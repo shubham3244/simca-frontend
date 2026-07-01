@@ -10,6 +10,13 @@ import { ResetPasswordPage } from '../features/auth/pages/ResetPasswordPage';
 import { RequireAnon } from './guards/RequireAnon';
 import { RequireAuth } from './guards/RequireAuth';
 import { RequireRole } from './guards/RequireRole';
+// Layout shells are EAGER (not lazy): they render the sidebar+topbar. A lazy
+// layout makes its Suspense fallback replace the WHOLE shell (sidebar included)
+// while its chunk downloads — so a refresh on the dashboard then a click to
+// Claims flashed a full-page spinner with no sidebar. Eager-loading keeps the
+// shell mounted; only the child page (still lazy) suspends, inside the content.
+import { CallCenterLayout } from '../features/call-center/layouts/CallCenterLayout';
+import { CallCenterV2Layout } from '../features/call-center-v2/layouts/CallCenterV2Layout';
 
 // ─── Per-portal password-reset config (kept here so wording stays close to routes) ──
 const PORTAL_RESET_CONFIG = {
@@ -45,19 +52,8 @@ const PORTAL_RESET_CONFIG = {
 
 // ─── Lazy-loaded portal bundles ────────────────────────────────────────────
 
-// Call Center
-const CallCenterLayout = lazy(() =>
-  import('../features/call-center/layouts/CallCenterLayout').then((m) => ({
-    default: m.CallCenterLayout,
-  })),
-);
-// Call Center v2 — dashboard-only preview (redesign). Shell + Dashboard only;
-// the v2 Quotes/New-Quote pages are intentionally not brought over yet.
-const CallCenterV2Layout = lazy(() =>
-  import('../features/call-center-v2/layouts/CallCenterV2Layout').then((m) => ({
-    default: m.CallCenterV2Layout,
-  })),
-);
+// Call Center — layout shells (CallCenterLayout / CallCenterV2Layout) are
+// eager-imported at the top of this file. Pages below stay lazy.
 const CallCenterV2DashboardPage = lazy(() =>
   import('../features/call-center-v2/pages/DashboardPage').then((m) => ({
     default: m.DashboardPage,
@@ -245,7 +241,7 @@ export const router = createBrowserRouter([
   // /call-center-v2 alongside v1 so it can be demoed without touching v1.
   {
     path: '/call-center-v2',
-    element: lazyEl(CallCenterV2Layout),
+    element: <CallCenterV2Layout />,
     children: [
       { index: true, element: lazyEl(CallCenterV2DashboardPage) },
       // Every other v2 sub-path (nav + in-body links to Quotes, Queue,
@@ -269,7 +265,7 @@ export const router = createBrowserRouter([
         children: [
           {
             path: '/call-center',
-            element: lazyEl(CallCenterLayout),
+            element: <CallCenterLayout />,
             children: [
               // Landing swapped to the v2 dashboard (the old v1 dashboard was a
               // mock stub). The real pages below stay at /call-center/*.
