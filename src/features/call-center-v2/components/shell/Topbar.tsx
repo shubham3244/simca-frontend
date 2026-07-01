@@ -21,17 +21,22 @@ const PRESENCE_LABEL: Record<Presence, string> = {
 };
 
 function breadcrumbFromPath(pathname: string): string {
-  // /call-center-v2          → Dashboard
-  // /call-center-v2/quotes   → Quotes
-  // /call-center-v2/quotes/new → Quotes / New Quote
-  const stripped = pathname.replace(/^\/call-center-v2\/?/, '');
+  // The shell is shared between /call-center (real pages) and /call-center-v2
+  // (dashboard preview), so strip either prefix.
+  const stripped = pathname.replace(/^\/call-center(-v2)?\/?/, '');
   if (!stripped) return 'Dashboard';
+  // Real v1 pages
+  if (stripped === 'claims') return 'Claims Management';
+  if (stripped === 'claims/new') return 'New Claim';
+  if (stripped.startsWith('claims/')) return 'Claim';
+  if (stripped === 'settings') return 'Settings';
+  if (stripped === 'batched-invoices') return 'Batched Invoices';
+  if (stripped.startsWith('batched-invoices/')) return 'Batch Detail';
+  // v2 preview sections (coming soon)
   if (stripped === 'quotes') return 'Quotes';
   if (stripped === 'quotes/new') return 'Quotes / New Quote';
-  if (stripped === 'claims') return 'Claims';
   if (stripped === 'my-queue') return 'My Queue';
   if (stripped === 'messages') return 'Messages';
-  if (stripped === 'batched-invoices') return 'Batched Invoices';
   if (stripped === 'knowledge-base') return 'Knowledge Base';
   return stripped.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
