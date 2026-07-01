@@ -72,7 +72,7 @@ export function Sidebar() {
         </div>
         <div className="flex flex-col">
           <span className="text-[14.5px] font-semibold leading-tight">
-            Simca Claims
+            Simca
           </span>
           <span className="text-[10.5px] uppercase tracking-wider text-white/55">
             TAG Network
