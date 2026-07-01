@@ -29,6 +29,9 @@ interface ComboboxProps {
   /** Shown in the dropdown when `options` is empty and not loading —
    *  e.g. "Pick a year first" for cascade-gated fields. */
   emptyHint?:   string;
+  /** Draws a persistent attention ring — e.g. when a VIN lookup loaded
+   *  candidate options and the user still needs to pick one. */
+  emphasis?:    boolean;
 }
 
 /**
@@ -52,6 +55,7 @@ export function Combobox({
   loading,
   error,
   emptyHint,
+  emphasis,
 }: ComboboxProps) {
   const inputId = useId();
   const listId  = useId();
@@ -148,7 +152,9 @@ export function Combobox({
             'disabled:bg-muted disabled:text-muted-foreground disabled:cursor-not-allowed',
             error
               ? 'border-destructive focus:border-destructive focus:ring-destructive/30'
-              : 'border-border focus:border-ring focus:ring-ring/30',
+              : emphasis
+                ? 'border-ring ring-2 ring-ring/40 focus:border-ring focus:ring-ring/30'
+                : 'border-border focus:border-ring focus:ring-ring/30',
           )}
         />
         <button

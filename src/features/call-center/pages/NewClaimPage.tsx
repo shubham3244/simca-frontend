@@ -1544,6 +1544,11 @@ function VehicleInformationSection({
   const [makes,      setMakes]      = useState<VehicleLookupItem[]>([]);
   const [models,     setModels]     = useState<VehicleLookupItem[]>([]);
   const [bodyStyles, setBodyStyles] = useState<VehicleLookupItem[]>([]);
+  // Set when a VIN lookup matched make/model but the body style is ambiguous:
+  // candidate options are loaded and the CSR must pick one. Drives the Body
+  // Style field's attention ring + option-listing placeholder. Reset on every
+  // subsequent lookup; auto-suppressed once a body is chosen or options clear.
+  const [bodyPickPending, setBodyPickPending] = useState(false);
   const [makesLoading,  setMakesLoading]  = useState(false);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [stylesLoading, setStylesLoading] = useState(false);
@@ -1628,8 +1633,9 @@ function VehicleInformationSection({
         // CSR wants to tweak the match.
         void loadModels(matchedYear, m.makeId);
         void loadBodyStyles(matchedYear, m.modelId);
+        setBodyPickPending(false);
         toast.success(
-          `VIN matched: ${matchedYear} ${m.makeName} ${m.modelName} — ${m.bodyStyleName}`,
+          `Vehicle auto-filled from VIN: ${matchedYear} ${m.makeName} ${m.modelName}, ${m.bodyStyleName} — no further vehicle details needed.`,
         );
       } else if (res.suggestion) {
         // Partial match — make + model resolved in NAGS, only the body
@@ -1645,9 +1651,10 @@ function VehicleInformationSection({
         setMakeId(s.makeId);
         setModelId(s.modelId);
         setBodyStyles(s.bodyStyles);
+        setBodyPickPending(true);
         void loadModels(matchedYear, s.makeId);
         toast.info(
-          `VIN matched ${matchedYear} ${s.makeName} ${s.modelName} — pick the body style from the list (${s.bodyStyles.length} options).`,
+          `Matched ${matchedYear} ${s.makeName} ${s.modelName} from VIN — one step left: choose the Body Style below (${s.bodyStyles.length} options).`,
           { duration: 8000 },
         );
       } else if (res.decoded) {
@@ -1658,8 +1665,13 @@ function VehicleInformationSection({
         setValue('vehicleModel', res.decoded.model,       { shouldDirty: true });
         setMakeId(null);
         setModelId(null);
+        // No NAGS match → clear any stale body style/options left from a prior
+        // VIN and drop the suggestion state; the CSR picks from the lists.
+        setValue('vehicleBodyStyle', '', { shouldDirty: true });
+        setBodyStyles([]);
+        setBodyPickPending(false);
         toast.warning(
-          'VIN decoded but not matched in the NAGS catalog — pick the make/model/body style from the lists.',
+          'This VIN did not match the catalog — choose Make, Model, and Body Style from the lists below.',
         );
       } else {
         toast.error('VIN decode returned no vehicle');
@@ -1770,11 +1782,13 @@ function VehicleInformationSection({
           setModelId(null);
           setModels([]);
           setBodyStyles([]);
+          setBodyPickPending(false); // manual make change → drop any VIN-suggestion emphasis
         }}
         onSelect={(opt) => {
           setMakeId(Number(opt.id));
           setModelId(null);
           setBodyStyles([]);
+          setBodyPickPending(false);
           if (yearValid) void loadModels(year, Number(opt.id));
         }}
       />
@@ -1796,15 +1810,22 @@ function VehicleInformationSection({
           setValue('vehicleBodyStyle', '', { shouldDirty: true });
           setModelId(null);
           setBodyStyles([]);
+          setBodyPickPending(false); // manual model change → drop any VIN-suggestion emphasis
         }}
         onSelect={(opt) => {
           setModelId(Number(opt.id));
+          setBodyPickPending(false);
           if (yearValid) void loadBodyStyles(year, Number(opt.id));
         }}
       />
       <Combobox
         label="Body Style"
-        placeholder={hasModel ? 'Type to search body styles…' : 'Select a model first'}
+        placeholder={
+          bodyPickPending && !hasBody && bodyStyles.length > 0
+            ? `Pick the body style: ${bodyStyles.map((b) => b.label).join(' · ')}`
+            : hasModel ? 'Type to search body styles…' : 'Select a model first'
+        }
+        emphasis={bodyPickPending && !hasBody && bodyStyles.length > 0}
         disabled={!hasModel && !hasBody}
         value={bodyText}
         options={bodyStyles}
