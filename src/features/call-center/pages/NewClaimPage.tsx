@@ -28,6 +28,7 @@ import {
   POSTAL_CODE_REGEX,
   PROVINCES_STATES,
   postalCodeLabel,
+  resolveProvinceStateCode,
   type CountryCode,
 } from '../../../lib/locations';
 import { claimsApi } from '../api/claims.api';
@@ -1397,15 +1398,16 @@ function CustomerInformationSection({
               setValue('customerCountry', a.country, { shouldDirty: true });
               setValue('customerCity', a.city, { shouldDirty: true });
               setValue('customerPostalCode', a.postalCode, { shouldDirty: true });
-              // Normalize the province to a real option code (Google may return a
-              // full name like "Queensland"); leave it blank if there's no match
-              // rather than set an unselectable value the clear-effect would wipe.
-              const opts = PROVINCES_STATES[a.country] ?? [];
-              const want = a.provinceState.trim().toLowerCase();
-              const match = opts.find(
-                (p) => p.code.toLowerCase() === want || p.name.toLowerCase() === want,
+              // Normalize the province to a real option code. Google may return
+              // the code ('QC') or a localized full name ('Québec', 'Queensland');
+              // resolveProvinceStateCode matches either, ignoring case and accents,
+              // and returns '' when there's no match so we don't store an
+              // unselectable value the clear-effect would wipe.
+              setValue(
+                'customerProvinceState',
+                resolveProvinceStateCode(a.country, a.provinceState),
+                { shouldDirty: true },
               );
-              setValue('customerProvinceState', match ? match.code : '', { shouldDirty: true });
             }}
           />
         )}
@@ -1423,21 +1425,36 @@ function CustomerInformationSection({
           </option>
         ))}
       </Select>
-      <Select
-        label="Province/State"
-        disabled={!customerCountry}
-        title={!customerCountry ? 'Choose a country first.' : undefined}
-        {...register('customerProvinceState')}
-      >
-        <option value="">
-          {customerCountry ? 'Select province/state…' : 'Choose a country first'}
-        </option>
-        {provinces.map((p) => (
-          <option key={p.code} value={p.code}>
-            {p.name}
-          </option>
-        ))}
-      </Select>
+      {/* Controlled (not register) on purpose: the option list is derived from
+          customerCountry, so on a cross-country address pick the new country's
+          options aren't in the DOM yet when setValue runs. An uncontrolled
+          <select> silently drops a value with no matching <option>; a controlled
+          one re-applies field.value once the options render, so the province
+          selects correctly. */}
+      <Controller
+        control={control}
+        name="customerProvinceState"
+        render={({ field }) => (
+          <Select
+            label="Province/State"
+            disabled={!customerCountry}
+            title={!customerCountry ? 'Choose a country first.' : undefined}
+            value={field.value}
+            onChange={field.onChange}
+            onBlur={field.onBlur}
+            ref={field.ref}
+          >
+            <option value="">
+              {customerCountry ? 'Select province/state…' : 'Choose a country first'}
+            </option>
+            {provinces.map((p) => (
+              <option key={p.code} value={p.code}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+        )}
+      />
       <Input
         label={postalLabelText}
         placeholder={postalConfig ? postalConfig.example : 'Postal/ZIP code'}

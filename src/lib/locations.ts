@@ -106,6 +106,26 @@ export function postalCodeLabel(country: CountryCode | ''): string {
   return 'Postal/ZIP Code';
 }
 
+/**
+ * Resolve a Google-provided province/state value to one of our option codes.
+ * Google may return the sub-division code ('QC', 'ON', 'NSW') or a localized
+ * full name ('Québec', 'Ontario', 'New South Wales'). We match on either,
+ * ignoring case AND diacritics — so Google's French 'Québec' resolves to 'QC'
+ * even though our list stores the accent-free 'Quebec'. Returns '' when nothing
+ * matches, so the caller leaves the field blank rather than storing an
+ * unselectable value.
+ */
+export function resolveProvinceStateCode(country: CountryCode, raw: string): string {
+  const norm = (s: string): string =>
+    s.trim().toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
+  const want = norm(raw);
+  if (!want) return '';
+  const match = (PROVINCES_STATES[country] ?? []).find(
+    (p) => norm(p.code) === want || norm(p.name) === want,
+  );
+  return match ? match.code : '';
+}
+
 /** ISO-3166-1 alpha-2 country names for display. */
 export function countryName(code: CountryCode | ''): string {
   if (!code) return '';
