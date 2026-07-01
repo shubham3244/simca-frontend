@@ -68,6 +68,13 @@ const CallCenterV2DashboardPage = lazy(() =>
     default: m.DashboardPage,
   })),
 );
+// Placeholder for the non-dashboard v2 routes the shell/body links point at
+// (Quotes, Queue, Messages, …) — they aren't in this dashboard-only preview.
+const CallCenterV2ComingSoon = lazy(() =>
+  import('../features/call-center-v2/pages/ComingSoon').then((m) => ({
+    default: m.ComingSoon,
+  })),
+);
 const ClaimsListPage = lazy(() =>
   import('../features/call-center/pages/ClaimsListPage').then((m) => ({
     default: m.ClaimsListPage,
@@ -244,7 +251,14 @@ export const router = createBrowserRouter([
   {
     path: '/call-center-v2',
     element: lazyEl(CallCenterV2Layout),
-    children: [{ index: true, element: lazyEl(CallCenterV2DashboardPage) }],
+    children: [
+      { index: true, element: lazyEl(CallCenterV2DashboardPage) },
+      // Every other v2 sub-path (nav + in-body links to Quotes, Queue,
+      // Messages, etc.) renders a "coming soon" panel INSIDE the v2 shell
+      // rather than falling through to the global 404 — the rest of v2 isn't
+      // in this dashboard-only preview.
+      { path: '*', element: lazyEl(CallCenterV2ComingSoon) },
+    ],
   },
 
   // Protected — Call Center

@@ -124,62 +124,37 @@ export function Sidebar() {
       </p>
 
       <nav className="flex flex-col gap-0.5 px-2">
-        {items.map((item) => {
-          // Dashboard-only preview: Dashboard is the sole live route. The rest
-          // of the designed nav is shown (to preserve the layout) but disabled
-          // so nothing 404s until those v2 pages are brought over.
-          const live = item.to === '/call-center-v2';
-          const body = (
-            <>
-              {item.icon}
-              <span className="flex-1 truncate">{item.label}</span>
-              {item.count !== undefined && (
-                <span
-                  className={cn(
-                    'inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold',
-                    // My Queue uses a destructive-tinted badge to flag urgent
-                    item.label === 'My Queue'
-                      ? 'bg-cc2-danger text-white'
-                      : 'bg-white/15 text-white/90',
-                  )}
-                >
-                  {item.count}
-                </span>
-              )}
-            </>
-          );
-
-          if (!live) {
-            return (
+        {items.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.to === '/call-center-v2'}
+            className={({ isActive }) =>
+              cn(
+                'flex items-center gap-3 rounded-md px-3 py-2 text-[13px] font-medium transition-colors',
+                isActive
+                  ? 'bg-white/[0.08] text-white'
+                  : 'text-white/70 hover:bg-white/[0.05] hover:text-white',
+              )
+            }
+          >
+            {item.icon}
+            <span className="flex-1 truncate">{item.label}</span>
+            {item.count !== undefined && (
               <span
-                key={item.to}
-                aria-disabled="true"
-                title="Coming soon in the v2 preview"
-                className="flex cursor-not-allowed items-center gap-3 rounded-md px-3 py-2 text-[13px] font-medium text-white/35"
+                className={cn(
+                  'inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold',
+                  // My Queue uses a destructive-tinted badge to flag urgent
+                  item.label === 'My Queue'
+                    ? 'bg-cc2-danger text-white'
+                    : 'bg-white/15 text-white/90',
+                )}
               >
-                {body}
+                {item.count}
               </span>
-            );
-          }
-
-          return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end
-              className={({ isActive }) =>
-                cn(
-                  'flex items-center gap-3 rounded-md px-3 py-2 text-[13px] font-medium transition-colors',
-                  isActive
-                    ? 'bg-white/[0.08] text-white'
-                    : 'text-white/70 hover:bg-white/[0.05] hover:text-white',
-                )
-              }
-            >
-              {body}
-            </NavLink>
-          );
-        })}
+            )}
+          </NavLink>
+        ))}
       </nav>
 
       <div className="mt-auto px-5 py-4 text-[10.5px] uppercase tracking-wider text-white/35">
