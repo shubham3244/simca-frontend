@@ -74,7 +74,7 @@ export function Topbar() {
       </div>
 
       <Link
-        to="/call-center-v2/quotes/new"
+        to="/call-center/claims/new"
         className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-cc2-violet px-3 py-1.5 text-[12.5px] font-semibold text-white hover:bg-cc2-violet/90"
       >
         <svg
@@ -90,7 +90,7 @@ export function Topbar() {
           <line x1="12" y1="5" x2="12" y2="19" />
           <line x1="5" y1="12" x2="19" y2="12" />
         </svg>
-        New Quote
+        New Claim
       </Link>
 
       <PresencePill

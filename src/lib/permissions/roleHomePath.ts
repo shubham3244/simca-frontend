@@ -6,7 +6,9 @@ export function roleHomePath(role: UserRole): string {
     case 'CSR':
     case 'MANAGER':
     case 'ADMIN':
-      return '/call-center';
+      // Land on the v2 dashboard preview. The real v1 pages (Claims, New Claim,
+      // Batched Invoices) stay reachable from the v2 nav and at /call-center/*.
+      return '/call-center-v2';
     case 'CUSTOMER':
       return '/customer';
     case 'INSURER':

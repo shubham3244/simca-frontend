@@ -32,8 +32,8 @@ export function QuickActions({
 }: QuickActionsProps) {
   const tiles: QuickActionTile[] = [
     {
-      to: '/call-center-v2/quotes/new',
-      label: 'New Quote',
+      to: '/call-center/claims/new',
+      label: 'New Claim',
       hint: 'VIN → NAGS → price',
       iconBg: 'bg-cc2-violet-soft',
       iconColor: 'text-cc2-violet',
@@ -70,7 +70,7 @@ export function QuickActions({
       ),
     },
     {
-      to: '/call-center-v2/batched-invoices',
+      to: '/call-center/batched-invoices',
       label: 'Batched Invoices',
       hint: `${batchedInvoicesReady} ready to export`,
       iconBg: 'bg-cc2-success-soft',

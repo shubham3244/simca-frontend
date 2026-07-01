@@ -51,11 +51,6 @@ const CallCenterLayout = lazy(() =>
     default: m.CallCenterLayout,
   })),
 );
-const DashboardPage = lazy(() =>
-  import('../features/call-center/pages/DashboardPage').then((m) => ({
-    default: m.DashboardPage,
-  })),
-);
 // Call Center v2 — dashboard-only preview (redesign). Shell + Dashboard only;
 // the v2 Quotes/New-Quote pages are intentionally not brought over yet.
 const CallCenterV2Layout = lazy(() =>
@@ -276,7 +271,9 @@ export const router = createBrowserRouter([
             path: '/call-center',
             element: lazyEl(CallCenterLayout),
             children: [
-              { index: true, element: lazyEl(DashboardPage) },
+              // Landing swapped to the v2 dashboard (the old v1 dashboard was a
+              // mock stub). The real pages below stay at /call-center/*.
+              { index: true, element: <Navigate to="/call-center-v2" replace /> },
               { path: 'claims', element: lazyEl(ClaimsListPage) },
               { path: 'claims/new', element: lazyEl(NewClaimPage) },
               // Edit existing claim — NewClaimPage handles both create and

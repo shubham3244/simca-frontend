@@ -45,7 +45,7 @@ const items: SidebarItem[] = [
     ),
   },
   {
-    to: '/call-center-v2/claims',
+    to: '/call-center/claims',
     label: 'Claims',
     count: 47,
     icon: (
@@ -77,7 +77,7 @@ const items: SidebarItem[] = [
     ),
   },
   {
-    to: '/call-center-v2/batched-invoices',
+    to: '/call-center/batched-invoices',
     label: 'Batched Invoices',
     icon: (
       <svg {...ICON_PROPS}>
