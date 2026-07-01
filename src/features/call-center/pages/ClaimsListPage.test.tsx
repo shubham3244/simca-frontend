@@ -1,23 +1,39 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '../../../test-utils';
 import { ClaimsListPage } from './ClaimsListPage';
+import { claimsApi } from '../api/claims.api';
+import { mockClaims } from '../data/mockClaims';
+
+vi.mock('../api/claims.api');
 
 function renderClaimsList() {
   return renderWithProviders(<ClaimsListPage />);
 }
 
+beforeEach(() => {
+  vi.mocked(claimsApi.list).mockResolvedValue({
+    items: mockClaims,
+    total: mockClaims.length,
+    page:  1,
+    limit: 100,
+  });
+});
+
 describe('ClaimsListPage', () => {
-  it('renders all 7 mock claims by default', () => {
+  it('renders all 7 mock claims by default', async () => {
     renderClaimsList();
-    expect(screen.getByText('WC-2024-001')).toBeInTheDocument();
+    expect(await screen.findByText('WC-2024-001')).toBeInTheDocument();
     expect(screen.getByText('WC-2024-007')).toBeInTheDocument();
   });
 
   it('filters by carrier name (debounced)', async () => {
     const user = userEvent.setup();
     renderClaimsList();
+
+    // Wait for the initial async load before interacting.
+    await screen.findByText('WC-2024-001');
 
     const search = screen.getByPlaceholderText(/search by shop name/i);
     await user.type(search, 'Geico');
@@ -35,6 +51,9 @@ describe('ClaimsListPage', () => {
     const user = userEvent.setup();
     renderClaimsList();
 
+    // Wait for the initial async load before interacting.
+    await screen.findByText('WC-2024-002');
+
     const search = screen.getByPlaceholderText(/search by shop name/i);
     // "555-2" should find phones like "(555) 234-5678" via digit-only matching
     await user.type(search, '555-2');
@@ -49,6 +68,9 @@ describe('ClaimsListPage', () => {
     const user = userEvent.setup();
     renderClaimsList();
 
+    // Wait for the initial async load before selecting the status option.
+    await screen.findByText('WC-2024-001');
+
     const statusFilter = screen.getByLabelText(/filter by status/i);
     await user.selectOptions(statusFilter, 'IN_PROCESS');
 
@@ -59,6 +81,9 @@ describe('ClaimsListPage', () => {
   it('shows empty state when no claims match', async () => {
     const user = userEvent.setup();
     renderClaimsList();
+
+    // Wait for the initial async load before interacting.
+    await screen.findByText('WC-2024-001');
 
     const search = screen.getByPlaceholderText(/search by shop name/i);
     await user.type(search, 'NONEXISTENT_QUERY_XYZ');
