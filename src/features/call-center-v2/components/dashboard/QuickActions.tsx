@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { useAppSelector } from '../../../../hooks/useAppStore';
 
 interface QuickActionTile {
   to: string;
@@ -86,9 +87,15 @@ export function QuickActions({
     },
   ];
 
+  // Batched Invoices maps to an ADMIN-only route — hide that tile for non-admins.
+  const role = useAppSelector((s) => s.auth.user?.role) ?? null;
+  const visibleTiles = tiles.filter(
+    (t) => t.label !== 'Batched Invoices' || role === 'ADMIN',
+  );
+
   return (
     <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      {tiles.map((t) => (
+      {visibleTiles.map((t) => (
         <Link
           key={t.to}
           to={t.to}

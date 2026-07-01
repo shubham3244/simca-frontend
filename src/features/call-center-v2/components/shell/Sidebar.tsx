@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { NavLink } from 'react-router-dom';
 import { cn } from '../../../../utils/cn';
+import { useAppSelector } from '../../../../hooks/useAppStore';
 
 interface SidebarItem {
   to: string;
@@ -100,6 +101,12 @@ const items: SidebarItem[] = [
 ];
 
 export function Sidebar() {
+  // Batched Invoices maps to an ADMIN-only route (RequireRole ADMIN) — hide it
+  // for non-admins so they don't click into a redirect bounce.
+  const role = useAppSelector((s) => s.auth.user?.role) ?? null;
+  const visibleItems = items.filter(
+    (item) => item.label !== 'Batched Invoices' || role === 'ADMIN',
+  );
   return (
     <aside
       className="flex h-screen w-[232px] shrink-0 flex-col bg-cc2-navy text-white"
@@ -124,7 +131,7 @@ export function Sidebar() {
       </p>
 
       <nav className="flex flex-col gap-0.5 px-2">
-        {items.map((item) => (
+        {visibleItems.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}

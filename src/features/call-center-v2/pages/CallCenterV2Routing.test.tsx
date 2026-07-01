@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { Provider } from 'react-redux';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { configureStore } from '@reduxjs/toolkit';
 import { render, screen } from '@testing-library/react';
 
 import { CallCenterV2Layout } from '../layouts/CallCenterV2Layout';
 import { DashboardPage } from './DashboardPage';
 import { ComingSoon } from './ComingSoon';
+import { authReducer } from '../../auth/store/auth.slice';
 
 /**
  * Mirrors the real /call-center-v2 route tree (index -> dashboard, * ->
@@ -27,7 +30,12 @@ function renderAt(path: string) {
     ],
     { initialEntries: [path] },
   );
-  return render(<RouterProvider router={router} />);
+  const store = configureStore({ reducer: { auth: authReducer } });
+  return render(
+    <Provider store={store}>
+      <RouterProvider router={router} />
+    </Provider>,
+  );
 }
 
 describe('call-center-v2 dashboard-only routing', () => {
