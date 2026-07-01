@@ -85,7 +85,11 @@ describe('NewClaimPage — VIN auto-decode', () => {
       () => expect(vehiclesApi.vinLookup).toHaveBeenCalledTimes(1),
       { timeout: 2000 },
     );
-    await delay(100); // let the matched result apply (fills vehicleMake = 'Honda')
+    // Deterministically wait for the decoded make to land — 'Honda' in the Make
+    // field is the state that guards against a re-decode. (A fixed 100ms delay
+    // here was flaky under full-suite parallel load: when the async setState
+    // hadn't applied yet, the guard wasn't set and a 2nd decode fired.)
+    await screen.findByDisplayValue('Honda');
 
     // Changing the VIN now (make already filled) must NOT trigger a 2nd decode.
     fireEvent.change(vin, { target: { value: OTHER_VIN } });
