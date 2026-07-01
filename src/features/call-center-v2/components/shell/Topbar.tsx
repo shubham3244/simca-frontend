@@ -44,6 +44,9 @@ function breadcrumbFromPath(pathname: string): string {
 export function Topbar() {
   const { pathname } = useLocation();
   const [presence, setPresence] = useState<Presence>('available');
+  // The global search + New Claim only belong on the dashboard; the real pages
+  // (Claims Management, etc.) have their own, so hide them there to avoid dupes.
+  const isDashboard = pathname === '/call-center-v2';
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
 
@@ -65,58 +68,67 @@ export function Topbar() {
         {breadcrumbFromPath(pathname)}
       </h1>
 
-      <div className="ml-4 flex max-w-md flex-1 items-center gap-2 rounded-md border border-cc2-line bg-cc2-bg px-3 py-1.5">
-        <svg
-          className="size-4 text-cc2-muted-2"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="11" cy="11" r="7" />
-          <line x1="21" y1="21" x2="16.65" y2="16.65" />
-        </svg>
-        <input
-          type="search"
-          placeholder="Search quote/claim ID, customer, phone, VIN, policy #..."
-          className="flex-1 bg-transparent text-[12.5px] text-cc2-ink placeholder:text-cc2-muted-2 focus:outline-none"
-          style={{ fontFamily: 'var(--font-cc2-sans)' }}
-        />
-        <kbd
-          className="rounded border border-cc2-line bg-cc2-card px-1.5 py-0.5 text-[10px] font-medium text-cc2-muted"
-          style={{ fontFamily: 'var(--font-cc2-mono)' }}
-        >
-          ⌘K
-        </kbd>
-      </div>
+      {isDashboard ? (
+        <>
+          <div className="ml-4 flex max-w-md flex-1 items-center gap-2 rounded-md border border-cc2-line bg-cc2-bg px-3 py-1.5">
+            <svg
+              className="size-4 text-cc2-muted-2"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+            <input
+              type="search"
+              placeholder="Search quote/claim ID, customer, phone, VIN, policy #..."
+              className="flex-1 bg-transparent text-[12.5px] text-cc2-ink placeholder:text-cc2-muted-2 focus:outline-none"
+              style={{ fontFamily: 'var(--font-cc2-sans)' }}
+            />
+            <kbd
+              className="rounded border border-cc2-line bg-cc2-card px-1.5 py-0.5 text-[10px] font-medium text-cc2-muted"
+              style={{ fontFamily: 'var(--font-cc2-mono)' }}
+            >
+              ⌘K
+            </kbd>
+          </div>
 
-      <Link
-        to="/call-center/claims/new"
-        className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-cc2-violet px-3 py-1.5 text-[12.5px] font-semibold text-white hover:bg-cc2-violet/90"
-      >
-        <svg
-          className="size-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <line x1="12" y1="5" x2="12" y2="19" />
-          <line x1="5" y1="12" x2="19" y2="12" />
-        </svg>
-        New Claim
-      </Link>
+          <Link
+            to="/call-center/claims/new"
+            className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-cc2-violet px-3 py-1.5 text-[12.5px] font-semibold text-white hover:bg-cc2-violet/90"
+          >
+            <svg
+              className="size-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+            New Claim
+          </Link>
+        </>
+      ) : (
+        // Real pages have their own search + New Claim; a spacer keeps the
+        // right-hand controls aligned without duplicating those actions.
+        <div className="flex-1" aria-hidden="true" />
+      )}
 
-      <PresencePill
-        presence={presence}
-        onChange={setPresence}
-      />
+      {/* Agent presence belongs on the dashboard; hide it on the real pages
+          to keep their topbar lean (per demo feedback). */}
+      {isDashboard && (
+        <PresencePill presence={presence} onChange={setPresence} />
+      )}
 
       <button
         type="button"

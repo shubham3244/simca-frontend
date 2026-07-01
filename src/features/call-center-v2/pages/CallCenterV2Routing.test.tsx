@@ -49,6 +49,6 @@ describe('call-center-v2 dashboard-only routing', () => {
     expect(await screen.findByRole('heading', { name: /coming soon/i })).toBeInTheDocument();
     expect(screen.queryByText('GLOBAL_404')).not.toBeInTheDocument();
     // Shell is still present (sidebar brand), so it renders within the v2 layout.
-    expect(screen.getByText('Simca Claims')).toBeInTheDocument();
+    expect(screen.getByText('Simca')).toBeInTheDocument();
   });
 });
