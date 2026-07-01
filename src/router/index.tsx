@@ -56,6 +56,18 @@ const DashboardPage = lazy(() =>
     default: m.DashboardPage,
   })),
 );
+// Call Center v2 — dashboard-only preview (redesign). Shell + Dashboard only;
+// the v2 Quotes/New-Quote pages are intentionally not brought over yet.
+const CallCenterV2Layout = lazy(() =>
+  import('../features/call-center-v2/layouts/CallCenterV2Layout').then((m) => ({
+    default: m.CallCenterV2Layout,
+  })),
+);
+const CallCenterV2DashboardPage = lazy(() =>
+  import('../features/call-center-v2/pages/DashboardPage').then((m) => ({
+    default: m.DashboardPage,
+  })),
+);
 const ClaimsListPage = lazy(() =>
   import('../features/call-center/pages/ClaimsListPage').then((m) => ({
     default: m.ClaimsListPage,
@@ -225,6 +237,14 @@ export const router = createBrowserRouter([
         loginPath={PORTAL_RESET_CONFIG.workshop.loginPath}
       />
     ),
+  },
+
+  // Call Center v2 — dashboard preview (mock data, no auth gate yet). Lives at
+  // /call-center-v2 alongside v1 so it can be demoed without touching v1.
+  {
+    path: '/call-center-v2',
+    element: lazyEl(CallCenterV2Layout),
+    children: [{ index: true, element: lazyEl(CallCenterV2DashboardPage) }],
   },
 
   // Protected — Call Center

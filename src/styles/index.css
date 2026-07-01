@@ -1,3 +1,10 @@
+/* DM Sans + JetBrains Mono for the v2 Call Center redesign — loaded once
+   here so v2 components don't each need to pull in fonts. v1 keeps its
+   system font stack. MUST come before @import "tailwindcss" — CSS spec
+   requires all @import rules to precede other statements, and Tailwind
+   gets expanded inline by PostCSS. */
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=JetBrains+Mono:wght@400;500&display=swap");
+
 @import "tailwindcss";
 
 :root {
@@ -62,6 +69,33 @@
   --font-size: 16px;
   --font-weight-medium: 500;
   --font-weight-normal: 400;
+
+  /* ─── v2 Call Center redesign tokens (call-center-v2 only) ──────────────
+     Sourced from docs/handoff/call-center-v2/Dashboard v2 - CSR Agent.html.
+     Prefixed cc2- so v1 tokens above are untouched. */
+  --cc2-ink: #0B1A2E;
+  --cc2-ink-2: #1B2A44;
+  --cc2-muted: #5B6B82;
+  --cc2-muted-2: #8A97AB;
+  --cc2-line: #E6EAF0;
+  --cc2-line-2: #EEF1F5;
+  --cc2-bg: #F4F6FA;
+  --cc2-card: #FFFFFF;
+  --cc2-navy: #0E1B2C;
+  --cc2-brand: #1F5BFF;
+  --cc2-brand-soft: #E8EFFF;
+  --cc2-violet: #6B3AA0;
+  --cc2-violet-soft: #F0E8FA;
+  --cc2-success: #0F9D58;
+  --cc2-success-soft: #E6F4EC;
+  --cc2-warn: #C77700;
+  --cc2-warn-soft: #FFF1DD;
+  --cc2-danger: #C8312A;
+  --cc2-danger-soft: #FCE8E6;
+  --cc2-shadow: 0 1px 2px rgba(11, 26, 46, 0.04),
+                0 1px 3px rgba(11, 26, 46, 0.04);
+  --cc2-shadow-lg: 0 8px 24px rgba(11, 26, 46, 0.08),
+                   0 2px 6px rgba(11, 26, 46, 0.04);
 }
 
 @theme inline {
@@ -104,6 +138,33 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+
+  /* ─── v2 Call Center redesign — Tailwind color utilities ──────────────
+     Adds bg-cc2-*, text-cc2-*, border-cc2-* etc. */
+  --color-cc2-ink: var(--cc2-ink);
+  --color-cc2-ink-2: var(--cc2-ink-2);
+  --color-cc2-muted: var(--cc2-muted);
+  --color-cc2-muted-2: var(--cc2-muted-2);
+  --color-cc2-line: var(--cc2-line);
+  --color-cc2-line-2: var(--cc2-line-2);
+  --color-cc2-bg: var(--cc2-bg);
+  --color-cc2-card: var(--cc2-card);
+  --color-cc2-navy: var(--cc2-navy);
+  --color-cc2-brand: var(--cc2-brand);
+  --color-cc2-brand-soft: var(--cc2-brand-soft);
+  --color-cc2-violet: var(--cc2-violet);
+  --color-cc2-violet-soft: var(--cc2-violet-soft);
+  --color-cc2-success: var(--cc2-success);
+  --color-cc2-success-soft: var(--cc2-success-soft);
+  --color-cc2-warn: var(--cc2-warn);
+  --color-cc2-warn-soft: var(--cc2-warn-soft);
+  --color-cc2-danger: var(--cc2-danger);
+  --color-cc2-danger-soft: var(--cc2-danger-soft);
+
+  --font-cc2-sans: "DM Sans", -apple-system, BlinkMacSystemFont,
+                   "Segoe UI", sans-serif;
+  --font-cc2-mono: "JetBrains Mono", ui-monospace, SFMono-Regular,
+                   Menlo, monospace;
 }
 
 @layer base {

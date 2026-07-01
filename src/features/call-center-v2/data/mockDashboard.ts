@@ -1,0 +1,165 @@
+import type {
+  CsrDashboardStats,
+  QuotePipelineStats,
+  QuoteSummary,
+} from '../types/quote.types';
+import type {
+  ActivityEvent,
+  WorkshopStat,
+} from '../types/activity.types';
+
+export const mockCsrStats: CsrDashboardStats = {
+  myOpenClaims: 12,
+  myOpenClaimsDueToday: 3,
+  mySlaPct: 95,
+  mySlaWowDelta: 2,
+  myAvgResponseH: 2.3,
+  myAvgResponseDeltaH: -0.4, // faster
+  closedToday: 7,
+  closedTodayDeltaVsAvg: 2,
+  pendingQuotesValueCAD: 24180,
+  pendingQuotesAwaitingInsurer: 5,
+  pendingQuotesAwaitingCustomer: 3,
+};
+
+export const mockPipelineStats: QuotePipelineStats = {
+  allOpen: { count: 12, valueCAD: 24180 },
+  draft: { count: 4, valueCAD: 7820, conversionPct: 100 },
+  withInsurer: { count: 5, valueCAD: 9640, conversionPct: 95 },
+  withCustomer: { count: 3, valueCAD: 6720, conversionPct: 82 },
+  acceptedToday: { count: 7, valueCAD: 14210, conversionPct: 67 },
+};
+
+export const mockMyQueue: QuoteSummary[] = [
+  {
+    id: 'WC-2024-005',
+    source: 'csr',
+    status: 'with_insurer',
+    customerName: 'Michael Davis',
+    customerPhone: '(555) 567-8901',
+    vehicleLabel: '2024 Toyota Camry',
+    vehicleVinTail: 'N109186',
+    vehiclePlate: 'ABC-1234',
+    damageBrief: 'Windshield · OEM',
+    insurer: 'State Farm',
+    policyNumber: 'POL-SF-7741',
+    stuckOn: 'awaiting_insurer',
+    stuckOnAgeMinutes: 107,
+    stuckOnNextAction: 'Chase insurer',
+    valueCAD: 2140,
+    createdAt: '2026-05-25T14:30:00Z',
+    assignedCsrId: 'sarah',
+  },
+  {
+    id: 'WC-2024-007',
+    source: 'workshop',
+    status: 'pending_csr_review',
+    customerName: 'Jessica Martinez',
+    customerPhone: '(555) 234-1109',
+    vehicleLabel: '2022 Honda Civic',
+    vehicleVinTail: '2LH8H42',
+    vehiclePlate: 'LRC-9871',
+    damageBrief: 'Side glass · aftermarket',
+    insurer: 'Geico',
+    policyNumber: 'POL-GE-9012',
+    stuckOn: 'csr_action_required',
+    stuckOnAgeMinutes: 202,
+    stuckOnNextAction: 'Review workshop quote',
+    valueCAD: 890,
+    createdAt: '2026-05-25T13:00:00Z',
+    assignedCsrId: 'sarah',
+  },
+  {
+    id: 'WC-2024-009',
+    source: 'customer',
+    status: 'pending_csr_validation',
+    customerName: 'Robert Kim',
+    customerPhone: '(555) 412-7798',
+    vehicleLabel: '2024 Toyota Camry',
+    vehicleVinTail: '8FA12CC',
+    vehiclePlate: 'XYZ-4521',
+    damageBrief: 'Windshield',
+    insurer: 'Allstate',
+    policyNumber: 'POL-AS-4287',
+    stuckOn: 'csr_action_required',
+    stuckOnAgeMinutes: 291,
+    stuckOnNextAction: 'Run NAGS + validate policy',
+    valueCAD: 1820,
+    createdAt: '2026-05-25T12:00:00Z',
+    assignedCsrId: 'sarah',
+  },
+];
+
+export const mockRecentActivity: ActivityEvent[] = [
+  {
+    id: 'a1',
+    kind: 'message_from_workshop',
+    refId: 'WC-2024-005',
+    message: 'Crystal Clear messaged',
+    occurredAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
+  },
+  {
+    id: 'a2',
+    kind: 'sla_approaching',
+    refId: 'WC-2024-005',
+    message: 'SLA approaching',
+    occurredAt: new Date(Date.now() - 28 * 60 * 1000).toISOString(),
+  },
+  {
+    id: 'a3',
+    kind: 'invoice_received',
+    refId: 'WC-2024-010',
+    message: 'Invoice received',
+    occurredAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    amountCAD: 1890,
+  },
+  {
+    id: 'a4',
+    kind: 'invoice_exported',
+    refId: 'WC-2024-002',
+    message: 'Exported to Geico',
+    occurredAt: new Date(Date.now() - 120 * 60 * 1000).toISOString(),
+  },
+  {
+    id: 'a5',
+    kind: 'message_from_customer',
+    refId: 'WC-2024-002',
+    message: 'Customer reply',
+    occurredAt: new Date(Date.now() - 180 * 60 * 1000).toISOString(),
+  },
+];
+
+export const mockWorkshopStats: WorkshopStat[] = [
+  {
+    id: 'autoglass-pro',
+    name: 'AutoGlass Pro',
+    initials: 'AG',
+    slaPct: 97,
+    yourClaimsCount: 4,
+    avgResponseHours: 2.1,
+  },
+  {
+    id: 'crystal-clear',
+    name: 'Crystal Clear',
+    initials: 'CC',
+    slaPct: 82,
+    yourClaimsCount: 3,
+    avgResponseHours: 3.8,
+  },
+  {
+    id: 'clear-vision',
+    name: 'Clear Vision Auto',
+    initials: 'CV',
+    slaPct: 93,
+    yourClaimsCount: 2,
+    avgResponseHours: 2.4,
+  },
+  {
+    id: 'safetyfirst',
+    name: 'SafetyFirst Glass',
+    initials: 'SF',
+    slaPct: 90,
+    yourClaimsCount: 3,
+    avgResponseHours: 3.2,
+  },
+];
