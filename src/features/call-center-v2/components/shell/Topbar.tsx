@@ -1,6 +1,10 @@
 import { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '../../../../utils/cn';
+import { Dropdown, DropdownItem } from '../../../../components/ui/Dropdown';
+import { useAppDispatch } from '../../../../hooks/useAppStore';
+import { logoutThunk } from '../../../../features/auth/store/auth.slice';
+import { LOGGING_OUT_KEY, REDIRECT_AFTER_LOGIN_KEY } from '../../../../router/guards/RequireAuth';
 
 type Presence = 'available' | 'busy' | 'away';
 
@@ -35,6 +39,17 @@ function breadcrumbFromPath(pathname: string): string {
 export function Topbar() {
   const { pathname } = useLocation();
   const [presence, setPresence] = useState<Presence>('available');
+  const navigate = useNavigate();
+  const dispatch = useAppDispatch();
+
+  const handleLogout = async () => {
+    // Mirror ProfileMenu: don't let RequireAuth capture the current page as the
+    // next login's redirect, revoke the session, then bounce to the login flow.
+    sessionStorage.setItem(LOGGING_OUT_KEY, '1');
+    sessionStorage.removeItem(REDIRECT_AFTER_LOGIN_KEY);
+    await dispatch(logoutThunk());
+    navigate('/', { replace: true });
+  };
 
   return (
     <header
@@ -136,32 +151,60 @@ export function Topbar() {
         </span>
       </button>
 
-      <button
-        type="button"
-        className="flex items-center gap-2 rounded-md border border-cc2-line bg-cc2-card px-2 py-1 hover:bg-cc2-line-2"
+      <Dropdown
+        align="right"
+        panelClassName="w-44"
+        trigger={({ toggle, isOpen }) => (
+          <button
+            type="button"
+            onClick={toggle}
+            aria-haspopup="menu"
+            aria-expanded={isOpen}
+            className="flex items-center gap-2 rounded-md border border-cc2-line bg-cc2-card px-2 py-1 hover:bg-cc2-line-2"
+          >
+            <span className="flex size-7 items-center justify-center rounded-full bg-cc2-violet-soft text-[11px] font-semibold uppercase text-cc2-violet">
+              SJ
+            </span>
+            <span className="flex flex-col items-start leading-tight">
+              <span className="text-[12px] font-semibold text-cc2-ink">
+                Sarah Johnson
+              </span>
+              <span className="text-[10.5px] text-cc2-muted">CSR Agent</span>
+            </span>
+            <svg
+              className="size-3.5 text-cc2-muted-2"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </button>
+        )}
       >
-        <span className="flex size-7 items-center justify-center rounded-full bg-cc2-violet-soft text-[11px] font-semibold uppercase text-cc2-violet">
-          SJ
-        </span>
-        <span className="flex flex-col items-start leading-tight">
-          <span className="text-[12px] font-semibold text-cc2-ink">
-            Sarah Johnson
-          </span>
-          <span className="text-[10.5px] text-cc2-muted">CSR Agent</span>
-        </span>
-        <svg
-          className="size-3.5 text-cc2-muted-2"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <polyline points="6 9 12 15 18 9" />
-        </svg>
-      </button>
+        {(close) => (
+          <DropdownItem
+            destructive
+            onClick={() => {
+              close();
+              void handleLogout();
+            }}
+            leftIcon={
+              <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <polyline points="16 17 21 12 16 7" />
+                <line x1="21" y1="12" x2="9" y2="12" />
+              </svg>
+            }
+          >
+            Log out
+          </DropdownItem>
+        )}
+      </Dropdown>
     </header>
   );
 }

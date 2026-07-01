@@ -1,12 +1,12 @@
 import type { ReactElement } from 'react';
 import { NavLink } from 'react-router-dom';
 import { cn } from '../../../../utils/cn';
-import { useAppSelector } from '../../../../hooks/useAppStore';
 
 interface SidebarItem {
   to: string;
   label: string;
-  count?: number;
+  /** Exact-match active state (for the index route). */
+  end?: boolean;
   icon: ReactElement;
 }
 
@@ -21,10 +21,14 @@ const ICON_PROPS = {
   'aria-hidden': true,
 };
 
+// Trimmed to match the v1 Call Center nav (Dashboard / Claims Management /
+// Settings). Dashboard is the v2 preview; Claims Management opens the real v1
+// page; Settings is a placeholder for now.
 const items: SidebarItem[] = [
   {
     to: '/call-center-v2',
     label: 'Dashboard',
+    end: true,
     icon: (
       <svg {...ICON_PROPS}>
         <rect x="3" y="3" width="7" height="9" />
@@ -35,20 +39,8 @@ const items: SidebarItem[] = [
     ),
   },
   {
-    to: '/call-center-v2/quotes',
-    label: 'Quotes',
-    count: 12,
-    icon: (
-      <svg {...ICON_PROPS}>
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-        <polyline points="14 2 14 8 20 8" />
-      </svg>
-    ),
-  },
-  {
     to: '/call-center/claims',
-    label: 'Claims',
-    count: 47,
+    label: 'Claims Management',
     icon: (
       <svg {...ICON_PROPS}>
         <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -57,56 +49,18 @@ const items: SidebarItem[] = [
     ),
   },
   {
-    to: '/call-center-v2/my-queue',
-    label: 'My Queue',
-    count: 3,
+    to: '/call-center-v2/settings',
+    label: 'Settings',
     icon: (
       <svg {...ICON_PROPS}>
-        <circle cx="12" cy="12" r="10" />
-        <polyline points="12 6 12 12 16 14" />
-      </svg>
-    ),
-  },
-  {
-    to: '/call-center-v2/messages',
-    label: 'Messages',
-    count: 12,
-    icon: (
-      <svg {...ICON_PROPS}>
-        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-      </svg>
-    ),
-  },
-  {
-    to: '/call-center/batched-invoices',
-    label: 'Batched Invoices',
-    icon: (
-      <svg {...ICON_PROPS}>
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-        <line x1="16" y1="13" x2="8" y2="13" />
-        <line x1="16" y1="17" x2="8" y2="17" />
-      </svg>
-    ),
-  },
-  {
-    to: '/call-center-v2/knowledge-base',
-    label: 'Knowledge Base',
-    icon: (
-      <svg {...ICON_PROPS}>
-        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09A1.65 1.65 0 0 0 15 4.6a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
       </svg>
     ),
   },
 ];
 
 export function Sidebar() {
-  // Batched Invoices maps to an ADMIN-only route (RequireRole ADMIN) — hide it
-  // for non-admins so they don't click into a redirect bounce.
-  const role = useAppSelector((s) => s.auth.user?.role) ?? null;
-  const visibleItems = items.filter(
-    (item) => item.label !== 'Batched Invoices' || role === 'ADMIN',
-  );
   return (
     <aside
       className="flex h-screen w-[232px] shrink-0 flex-col bg-cc2-navy text-white"
@@ -131,11 +85,11 @@ export function Sidebar() {
       </p>
 
       <nav className="flex flex-col gap-0.5 px-2">
-        {visibleItems.map((item) => (
+        {items.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
-            end={item.to === '/call-center-v2'}
+            end={item.end}
             className={({ isActive }) =>
               cn(
                 'flex items-center gap-3 rounded-md px-3 py-2 text-[13px] font-medium transition-colors',
@@ -147,19 +101,6 @@ export function Sidebar() {
           >
             {item.icon}
             <span className="flex-1 truncate">{item.label}</span>
-            {item.count !== undefined && (
-              <span
-                className={cn(
-                  'inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold',
-                  // My Queue uses a destructive-tinted badge to flag urgent
-                  item.label === 'My Queue'
-                    ? 'bg-cc2-danger text-white'
-                    : 'bg-white/15 text-white/90',
-                )}
-              >
-                {item.count}
-              </span>
-            )}
           </NavLink>
         ))}
       </nav>
