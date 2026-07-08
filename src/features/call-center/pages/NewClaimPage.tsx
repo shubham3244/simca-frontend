@@ -4,6 +4,7 @@ import {
   Controller,
   type Control,
   type UseFormRegister,
+  type UseFormTrigger,
   type UseFormWatch,
   type UseFormSetValue,
   type FieldErrors,
@@ -174,7 +175,7 @@ function getTodayString(): string {
   return `${y}-${m}-${d}`;
 }
 
-function defaultValues(): NewClaimFormValues {
+export function defaultValues(): NewClaimFormValues {
   return {
     source: 'CSR',
     carrier: '',
@@ -892,6 +893,7 @@ export function NewClaimPage() {
               <ClaimInformationSection
                 controlNo={savedClaim?.controlNo}
                 register={register}
+                trigger={trigger}
                 watch={watch}
                 errors={errors}
                 control={control}
@@ -1029,6 +1031,8 @@ export function NewClaimPage() {
           isOpen={sendOpen}
           onClose={() => setSendOpen(false)}
           claim={savedClaim}
+          // Prefill the WO recipient with the selected shop's email (if on file).
+          defaultEmail={shops.find((s) => s.id === savedClaim.shopId)?.email ?? ''}
           onSendComplete={() => {
             // Refresh savedClaim so the status panel + audit log reflect
             // the new state next time the modal opens or View Logs is opened.
@@ -1133,9 +1137,10 @@ interface RegisterProps {
   errors: FieldErrors<NewClaimFormValues>;
 }
 
-function ClaimInformationSection({
+export function ClaimInformationSection({
   controlNo,
   register,
+  trigger,
   watch,
   errors,
   control,
@@ -1143,6 +1148,7 @@ function ClaimInformationSection({
   shopsLoading,
   lockCreationFields,
 }: RegisterProps & {
+  trigger:            UseFormTrigger<NewClaimFormValues>;
   watch:              UseFormWatch<NewClaimFormValues>;
   controlNo:          string | undefined;
   shops:              ShopSummary[];
@@ -1262,6 +1268,11 @@ function ClaimInformationSection({
           error={errors.deductible?.message}
           {...register('deductible', {
             min: { value: 0, message: 'Deductible must be 0 or greater' },
+            max: { value: 9999, message: 'Deductible cannot exceed 9,999' },
+            // Validate on blur so an out-of-range value errors the moment the CSR
+            // leaves the field — even if deductible is filled before the required
+            // fields (which otherwise gate validation via the autosave cycle).
+            onBlur: () => { void trigger('deductible'); },
           })}
         />
       </FieldGroup>

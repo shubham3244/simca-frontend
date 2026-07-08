@@ -6,8 +6,11 @@ interface Envelope<T> {
 }
 
 export interface ShopSummary {
-  id:   string;
-  name: string;
+  id:    string;
+  name:  string;
+  /** Body-shop inbox — used to prefill the Work Order send recipient. Null when
+   *  the shop has no email on file yet. */
+  email: string | null;
 }
 
 export const shopsApi = {

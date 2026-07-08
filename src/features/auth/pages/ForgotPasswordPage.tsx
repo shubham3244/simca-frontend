@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link } from 'react-router-dom';
 import { Button } from '../../../components/ui/Button';
@@ -27,6 +27,7 @@ export function ForgotPasswordPage({
   loginPath,
 }: ForgotPasswordPageProps) {
   const [submitted, setSubmitted] = useState(false);
+  const [submittedEmail, setSubmittedEmail] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
   const {
@@ -34,6 +35,7 @@ export function ForgotPasswordPage({
     handleSubmit,
     setError,
     setFocus,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<ForgotPasswordFormValues>({ defaultValues: { email: '' } });
 
@@ -43,11 +45,13 @@ export function ForgotPasswordPage({
 
   const onSubmit = async (values: ForgotPasswordFormValues) => {
     setFormError(null);
+    const email = values.email.trim();
     try {
-      await authApi.requestPasswordReset({
-        email: values.email.trim(),
-        portal,
-      });
+      await authApi.requestPasswordReset({ email, portal });
+      // Remember what was sent so the confirmation can echo it back — the
+      // single most effective way to let a user catch a mistyped address,
+      // and enumeration-safe (it only reflects their own input).
+      setSubmittedEmail(email);
       setSubmitted(true);
     } catch (rejected) {
       const err = rejected as ApiErrorResponse | undefined;
@@ -84,8 +88,13 @@ export function ForgotPasswordPage({
       // backend returns 200 for both existing and non-existing emails, so we
       // never need to fake success to hide existence. Surface the error so the
       // user can retry instead of waiting for an email that was never sent.
+      // Only trust err.message when this is a real API error (it carries a
+      // numeric statusCode). A genuine network fault rejects with a browser
+      // TypeError whose message is "Failed to fetch" — show friendly copy for
+      // that, never the raw internal string.
+      const isApiError = typeof err?.statusCode === 'number';
       setFormError(
-        err?.message ??
+        (isApiError && err?.message) ||
           'Something went wrong sending your reset link. Please try again.',
       );
     }
@@ -94,7 +103,16 @@ export function ForgotPasswordPage({
   return (
     <AuthShell portalLabel={portalLabel} portalTagline={portalTagline}>
       {submitted ? (
-        <SubmittedView loginPath={loginPath} />
+        <SubmittedView
+          email={submittedEmail}
+          loginPath={loginPath}
+          onEdit={() => {
+            // Return to the form with the previously-entered address prefilled
+            // so a typo can be corrected in place, not re-typed from scratch.
+            setValue('email', submittedEmail);
+            setSubmitted(false);
+          }}
+        />
       ) : (
         <>
           <h1 className="text-2xl font-bold text-foreground">
@@ -157,7 +175,25 @@ export function ForgotPasswordPage({
   );
 }
 
-function SubmittedView({ loginPath }: { loginPath: string }) {
+function SubmittedView({
+  email,
+  loginPath,
+  onEdit,
+}: {
+  email: string;
+  loginPath: string;
+  onEdit: () => void;
+}) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    // The form (and the submit button that held focus) just unmounted, so
+    // move focus to this heading. Keyboard users land on the confirmation and
+    // screen readers announce it — then the user reads forward to the echoed
+    // address, which is the whole reason we show it. tabIndex={-1} makes a
+    // non-interactive heading programmatically focusable.
+    headingRef.current?.focus();
+  }, []);
+
   return (
     <div className="flex flex-col items-center text-center">
       <div className="flex size-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
@@ -175,20 +211,36 @@ function SubmittedView({ loginPath }: { loginPath: string }) {
           <polyline points="22 4 12 14.01 9 11.01" />
         </svg>
       </div>
-      <h1 className="mt-4 text-2xl font-bold text-foreground">
+      <h1
+        ref={headingRef}
+        tabIndex={-1}
+        className="mt-4 text-2xl font-bold text-foreground focus:outline-none"
+      >
         Check your email
       </h1>
+      {/* Echo the address back so a typo (e.g. jane@gmial.com) is visible.
+          Safe against enumeration: this only reflects what the user typed —
+          it says nothing about whether an account exists. React escapes the
+          value, so rendering it as text is XSS-safe. */}
       <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-        If we recognise that email, a reset link is on its way. The link
-        expires in 30 minutes.
+        If we recognise{' '}
+        <span className="font-semibold text-foreground break-all">{email}</span>
+        , a reset link is on its way. The link expires in 30 minutes.
       </p>
       <p className="mt-4 text-sm text-muted-foreground">
-        Didn't get the email? Check your spam folder, or try again in a few
-        minutes.
+        Didn't get the email? Check that the address above is correct and look
+        in your spam folder, or try again in a few minutes.
       </p>
+      <button
+        type="button"
+        onClick={onEdit}
+        className="mt-6 text-sm font-medium text-primary hover:underline"
+      >
+        Wrong address? Edit it
+      </button>
       <Link
         to={loginPath}
-        className="mt-8 text-sm font-medium text-primary hover:underline"
+        className="mt-3 text-sm font-medium text-muted-foreground hover:text-foreground"
       >
         ← Back to sign in
       </Link>

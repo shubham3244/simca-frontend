@@ -12,6 +12,9 @@ interface SendWorkOrderModalProps {
   onClose: () => void;
   /** Saved claim — required (Send WO is gated by isSaved upstream). */
   claim:   ClaimDetail;
+  /** Selected shop's email, prefilled into the recipient field on open. The CSR
+   *  can still edit it. Empty when the shop has no email on file. */
+  defaultEmail?: string;
   /** Called after successful send/fax so parent can refresh state. */
   onSendComplete: () => void;
 }
@@ -60,7 +63,7 @@ function findMissingRequiredFields(claim: ClaimDetail): string[] {
   return missing;
 }
 
-export function SendWorkOrderModal({ isOpen, onClose, claim, onSendComplete }: SendWorkOrderModalProps) {
+export function SendWorkOrderModal({ isOpen, onClose, claim, defaultEmail, onSendComplete }: SendWorkOrderModalProps) {
   const [email, setEmail]                 = useState('');
   const [emailError, setEmailError]       = useState<string | null>(null);
   const [sending, setSending]             = useState(false);
@@ -68,13 +71,21 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, onSendComplete }: S
   const [downloading, setDownloading]     = useState(false);
 
   useEffect(() => {
-    if (!isOpen) {
+    if (isOpen) {
+      // Prefill the recipient with the selected shop's email (still editable).
+      // Seeds only on open, so it never clobbers what the CSR is typing.
+      setEmail(defaultEmail ?? '');
+      setEmailError(null);
+    } else {
       setEmail('');
       setEmailError(null);
       setSending(false);
       setFaxMarking(false);
       setDownloading(false);
     }
+    // defaultEmail intentionally omitted from deps: seed only on open/close
+    // transitions, not when the prop changes while the modal is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
   const wo = claim.workOrder;

@@ -68,6 +68,68 @@ describe('ForgotPasswordPage', () => {
     });
   });
 
+  it('echoes the entered email on the confirmation so a typo is visible', async () => {
+    const user = userEvent.setup();
+    requestPasswordReset.mockResolvedValueOnce(undefined);
+    renderPage();
+
+    // A fat-fingered address that passes the client regex but isn't theirs.
+    await user.type(screen.getByLabelText(/email/i), 'alice@gmial.com');
+    await user.click(screen.getByRole('button', { name: /send reset link/i }));
+
+    expect(
+      await screen.findByRole('heading', { name: /check your email/i }),
+    ).toBeInTheDocument();
+    // The address they typed is shown back to them — the enumeration-safe way
+    // to let them spot the mistake (no email will ever arrive otherwise).
+    expect(screen.getByText('alice@gmial.com')).toBeInTheDocument();
+    // Focus moves to the confirmation heading so keyboard + screen-reader users
+    // are told the request went through (the submit button they were on is gone)
+    // and are positioned to read the echoed address.
+    expect(
+      screen.getByRole('heading', { name: /check your email/i }),
+    ).toHaveFocus();
+  });
+
+  it('lets the user correct a mistyped address via "Wrong address? Edit it"', async () => {
+    const user = userEvent.setup();
+    requestPasswordReset.mockResolvedValueOnce(undefined);
+    renderPage();
+
+    await user.type(screen.getByLabelText(/email/i), 'alice@gmial.com');
+    await user.click(screen.getByRole('button', { name: /send reset link/i }));
+
+    await user.click(
+      await screen.findByRole('button', { name: /wrong address\? edit it/i }),
+    );
+
+    // Back on the form, prefilled with the previous value for in-place fixing.
+    const emailField = screen.getByLabelText(/email/i) as HTMLInputElement;
+    expect(emailField).toHaveValue('alice@gmial.com');
+    expect(
+      screen.getByRole('button', { name: /send reset link/i }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows friendly copy (not the raw browser error) on a network failure', async () => {
+    const user = userEvent.setup();
+    // A genuine network fault: fetch rejects with a TypeError that has a
+    // message but NO statusCode. We must not leak "Failed to fetch" to the UI.
+    requestPasswordReset.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    renderPage();
+
+    await user.type(screen.getByLabelText(/email/i), 'alice@example.com');
+    await user.click(screen.getByRole('button', { name: /send reset link/i }));
+
+    expect(
+      await screen.findByText(/something went wrong sending your reset link/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/failed to fetch/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: /check your email/i }),
+    ).not.toBeInTheDocument();
+  });
+
   it('surfaces a real 5xx/network failure inline instead of faking success', async () => {
     const user = userEvent.setup();
     requestPasswordReset.mockRejectedValueOnce({
