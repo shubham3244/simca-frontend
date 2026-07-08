@@ -18,7 +18,7 @@ import { Input } from '../../../components/ui/Input';
 import { PhoneInput } from '../../../components/ui/PhoneInput';
 import { Select } from '../../../components/ui/Select';
 import { Dropdown, DropdownItem } from '../../../components/ui/Dropdown';
-import { STATUS_ORDER, StatusBadge, statusLabel } from '../../../components/ui/StatusBadge';
+import { StatusBadge, statusLabel } from '../../../components/ui/StatusBadge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/Tabs';
 import { Textarea } from '../../../components/ui/Textarea';
 import { useAppSelector } from '../../../hooks/useAppStore';
@@ -35,6 +35,7 @@ import {
 import { claimsApi } from '../api/claims.api';
 import { customersApi } from '../api/customers.api';
 import { shopsApi, type ShopSummary } from '../api/shops.api';
+import { allowedNextStatuses } from '../utils/claimStatusTransitions';
 import { AbortClaimModal } from '../components/AbortClaimModal';
 import { AddressAutocomplete } from '../components/AddressAutocomplete';
 import { ClaimLogsModal } from '../components/ClaimLogsModal';
@@ -747,6 +748,7 @@ export function NewClaimPage() {
             {canEditStatus ? (
               <StatusPillMenu
                 status={savedClaim!.status}
+                role={role}
                 saving={statusSaving}
                 onChange={handleStatusChange}
               />
@@ -1055,13 +1057,22 @@ export function NewClaimPage() {
  *  badge + separate dropdown + form-body status field. */
 function StatusPillMenu({
   status,
+  role,
   saving,
   onChange,
 }: {
   status:   ClaimDetail['status'];
+  role:     string | null;
   saving:   boolean;
   onChange: (next: ClaimDetail['status']) => void;
 }) {
+  // Offer only LEGAL next moves for this status + role (mirrors the backend
+  // guard). No legal move — e.g. Exported is terminal, or a CSR on an Invoiced
+  // claim — renders a read-only badge instead of an empty menu.
+  const options = allowedNextStatuses(status, role);
+  if (options.length === 0) {
+    return <StatusBadge status={status} />;
+  }
   return (
     <Dropdown
       align="right"
@@ -1085,7 +1096,7 @@ function StatusPillMenu({
     >
       {(close) => (
         <>
-          {STATUS_ORDER.map((s) => (
+          {options.map((s) => (
             <DropdownItem key={s} onClick={() => { close(); onChange(s); }}>
               <StatusBadge status={s} />
             </DropdownItem>
