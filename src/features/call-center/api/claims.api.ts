@@ -885,6 +885,14 @@ export interface PricingPreview {
   tax:          { components: ComputedTaxComponent[]; total: number };
   total:        number;
   deductible:   number;
+  /** Deductible actually applied — capped at the total. When the deductible
+   *  exceeds the repair cost the excess is ignored (Julie 2026-07-10); this is
+   *  what the "Less deductible" line shows so it reconciles with totalDue. */
+  appliedDeductible:     number;
+  /** True when the deductible exceeds the repair cost → the claim does not
+   *  proceed through insurance (customer pays out of pocket, no credit). The UI
+   *  floors amount due to $0 and shows a warning. */
+  deductibleExceedsCost: boolean;
   totalDue:     number;
 }
 

@@ -84,7 +84,7 @@ export function TotalsPanel({ claimIdOrRef, refreshKey, action }: Props) {
 
   if (!preview) return null;
 
-  const { subtotals, preTaxAmount, adminFee, adminFeeKind, tax, total, deductible, totalDue } = preview;
+  const { subtotals, preTaxAmount, adminFee, adminFeeKind, tax, total, deductible, appliedDeductible, deductibleExceedsCost, totalDue } = preview;
 
   // Hoist the tax regime into the header so the regime is visible at the
   // top of the panel rather than only inside the per-component dl rows
@@ -179,13 +179,33 @@ export function TotalsPanel({ claimIdOrRef, refreshKey, action }: Props) {
 
         {deductible > 0 && (
           <>
-            <dt className="text-muted-foreground">Less deductible</dt>
-            <dd className="text-right text-foreground">{$(-deductible)}</dd>
+            <dt className="text-muted-foreground">
+              Less deductible{deductibleExceedsCost ? ' (capped at total)' : ''}
+            </dt>
+            <dd className="text-right text-foreground">{$(-appliedDeductible)}</dd>
             <dt className="text-base font-semibold text-foreground">Amount due</dt>
             <dd className="text-right text-base font-semibold text-foreground">{$(totalDue)}</dd>
           </>
         )}
       </dl>
+
+      {/* Julie (2026-07-10): when the deductible exceeds the repair cost the claim
+          does not proceed through insurance — no credit is owed. Flag it so the
+          CSR doesn't submit it as an insurance claim. */}
+      {deductibleExceedsCost && (
+        <div className="mt-3 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <svg className="mt-0.5 size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+          <span>
+            Deductible on file ({$(deductible)}) exceeds the repair cost — this
+            claim does not proceed through insurance. The customer pays out of
+            pocket; nothing is owed back.
+          </span>
+        </div>
+      )}
 
       {action && (
         <div className="mt-5 flex justify-end border-t border-border pt-4">
