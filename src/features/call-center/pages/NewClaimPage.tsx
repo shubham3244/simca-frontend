@@ -899,8 +899,6 @@ export function NewClaimPage() {
                 watch={watch}
                 errors={errors}
                 control={control}
-                shops={shops}
-                shopsLoading={shopsLoading}
                 lockCreationFields={isSaved}
               />
               <CustomerInformationSection
@@ -909,6 +907,14 @@ export function NewClaimPage() {
                 control={control}
                 setValue={setValue}
                 customerCountry={watchedCountry as CountryCode | ''}
+              />
+              <WorkshopSection
+                register={register}
+                errors={errors}
+                watch={watch}
+                shops={shops}
+                shopsLoading={shopsLoading}
+                lockCreationFields={isSaved}
               />
               <VehicleInformationSection
                 register={register}
@@ -1155,20 +1161,17 @@ export function ClaimInformationSection({
   watch,
   errors,
   control,
-  shops,
-  shopsLoading,
   lockCreationFields,
 }: RegisterProps & {
   trigger:            UseFormTrigger<NewClaimFormValues>;
   watch:              UseFormWatch<NewClaimFormValues>;
   controlNo:          string | undefined;
-  shops:              ShopSummary[];
-  shopsLoading:       boolean;
   /** Form control — needed for the Controller-wrapped DatePicker fields. */
   control:            Control<NewClaimFormValues>;
-  /** When true (edit mode) Source + Workshop/Shop become read-only — these
-   *  fields are creation-only on the BE (UpdateClaimDto rejects them) so
-   *  the UI must prevent edits to keep state honest. */
+  /** When true (edit mode) the Source select becomes read-only and Carrier
+   *  loses autoFocus — Source is creation-only on the BE (UpdateClaimDto
+   *  rejects it) so the UI must prevent edits to keep state honest. (The
+   *  Workshop/Shop field, also creation-only, now lives in WorkshopSection.) */
   lockCreationFields: boolean;
 }) {
   // Soft, non-blocking heuristic (Julie/Maheshwar): a BCAA policy number that
@@ -1214,23 +1217,6 @@ export function ClaimInformationSection({
           {CARRIERS.map((c) => (
             <option key={c} value={c}>
               {c}
-            </option>
-          ))}
-        </Select>
-        <Select
-          label="Workshop/Shop"
-          required
-          disabled={shopsLoading || lockCreationFields}
-          title={lockCreationFields ? 'Shop is set at claim creation and cannot be changed.' : undefined}
-          error={errors.shopId?.message}
-          {...register('shopId', { required: 'Workshop/Shop is required' })}
-        >
-          <option value="">
-            {shopsLoading ? 'Loading shops…' : shops.length === 0 ? 'No shops available' : 'Select shop…'}
-          </option>
-          {shops.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
             </option>
           ))}
         </Select>
@@ -1357,6 +1343,84 @@ export function ClaimInformationSection({
           />
         </div>
       </FieldGroup>
+    </Section>
+  );
+}
+
+/** The shop is placed AFTER Customer Information (it used to sit at the top of
+ *  the form, before the address was even entered): for a glass claim the shop
+ *  should be chosen by proximity to the customer, so we want the location on
+ *  screen when picking. We NUDGE the CSR to enter the location first (helper
+ *  text) but deliberately do NOT hard-disable the field on a missing location —
+ *  shopId is a SAVE-tier requirement while city/postal are SEND-tier, so gating
+ *  the shop on location would make location a de-facto save requirement and
+ *  break the "save now, collect the address later" flow the two-tier checklist
+ *  allows. (Distance ranking / in-network filtering need Shop location +
+ *  carrier-network data the backend does not have yet — see the shop-locator
+ *  note.) In edit mode the shop is creation-only and rendered read-only. */
+export function WorkshopSection({
+  register,
+  errors,
+  watch,
+  shops,
+  shopsLoading,
+  lockCreationFields,
+}: RegisterProps & {
+  watch:              UseFormWatch<NewClaimFormValues>;
+  shops:              ShopSummary[];
+  shopsLoading:       boolean;
+  /** When true (edit mode) the shop is read-only — it's creation-only on the
+   *  BE (UpdateClaimDto rejects it) so the UI must prevent edits. */
+  lockCreationFields: boolean;
+}) {
+  const locationEntered =
+    (watch('customerCity') ?? '').trim() !== '' ||
+    (watch('customerPostalCode') ?? '').trim() !== '';
+  // Soft nudge only (see component doc): show the location-first hint on a new
+  // claim until a city/postal is entered — never disable the field on it.
+  const nudgeLocation = !lockCreationFields && !locationEntered;
+
+  return (
+    <Section
+      title="Workshop / Shop"
+      description={
+        lockCreationFields
+          ? 'The shop assigned to this claim (set at creation and not editable).'
+          : "Choose the shop for this claim. Enter the customer's location above first so you can pick the one nearest them."
+      }
+    >
+      <div className="md:col-span-2">
+        <Select
+          label="Workshop/Shop"
+          required
+          disabled={shopsLoading || lockCreationFields}
+          title={
+            lockCreationFields
+              ? 'Shop is set at claim creation and cannot be changed.'
+              : undefined
+          }
+          error={errors.shopId?.message}
+          helperText={
+            nudgeLocation
+              ? "Tip: enter the customer's location above first — the shop should be the one nearest them."
+              : undefined
+          }
+          {...register('shopId', { required: 'Workshop/Shop is required' })}
+        >
+          <option value="">
+            {shopsLoading
+              ? 'Loading shops…'
+              : shops.length === 0
+                ? 'No shops available'
+                : 'Select shop…'}
+          </option>
+          {shops.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </Select>
+      </div>
     </Section>
   );
 }
@@ -1966,6 +2030,33 @@ function money(n: number): string {
   return n < 0 ? `-$${Math.abs(n).toFixed(2)}` : `$${n.toFixed(2)}`;
 }
 
+/** Parts-table column header with an info tooltip. The List / Shop / Carrier
+ *  price distinction is niche pricing knowledge, so each header explains itself
+ *  on hover or keyboard focus (the ⓘ is a real <button> so it's reachable by
+ *  Tab, and the hint is its aria-label for screen readers). The bubble is
+ *  right-anchored so it never overflows the table's horizontal scroll container
+ *  on the right-hand price columns. */
+function PriceHeader({ label, hint }: { label: string; hint: string }) {
+  return (
+    <span className="group relative inline-flex items-center gap-1">
+      {label}
+      <button
+        type="button"
+        aria-label={hint}
+        className="inline-flex size-4 items-center justify-center rounded-full border border-border text-[10px] font-semibold leading-none text-muted-foreground transition-colors hover:border-foreground hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring/30"
+      >
+        i
+      </button>
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute right-0 top-full z-20 mt-1 w-56 rounded-md bg-foreground px-3 py-2 text-xs font-normal normal-case text-background opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+      >
+        {hint}
+      </span>
+    </span>
+  );
+}
+
 /**
  * Buttons always present in all countries.
  */
@@ -2010,7 +2101,7 @@ interface PartsAndInvoiceTabProps {
   onItemsChanged:  () => Promise<void> | void;
 }
 
-function PartsAndInvoiceTab({
+export function PartsAndInvoiceTab({
   claimIdOrRef,
   isClaimSaved,
   carrierValue,
@@ -2155,9 +2246,24 @@ function PartsAndInvoiceTab({
                 <th className="py-3 pr-4 font-semibold">Part Number</th>
                 <th className="py-3 pr-4 font-semibold">Description</th>
                 <th className="py-3 pr-4 font-semibold">Taxable</th>
-                <th className="py-3 pr-4 font-semibold">List Price</th>
-                <th className="py-3 pr-4 font-semibold">Shop Price</th>
-                <th className="py-3 pr-4 font-semibold">Carrier Price</th>
+                <th className="py-3 pr-4 font-semibold">
+                  <PriceHeader
+                    label="List Price"
+                    hint="Manufacturer / NAGS list price — the published reference price before any discount."
+                  />
+                </th>
+                <th className="py-3 pr-4 font-semibold">
+                  <PriceHeader
+                    label="Shop Price"
+                    hint="What the shop charges — this drives the shop's payout."
+                  />
+                </th>
+                <th className="py-3 pr-4 font-semibold">
+                  <PriceHeader
+                    label="Carrier Price"
+                    hint="What the insurer is billed — the price the carrier pays."
+                  />
+                </th>
                 <th className="py-3 pr-4 font-semibold">Actions</th>
               </tr>
             </thead>
@@ -2169,14 +2275,38 @@ function PartsAndInvoiceTab({
                   </td>
                 </tr>
               ) : (
-                parts.map((item) => (
+                parts.map((item) => {
+                  // Flag a line with no price anywhere (List/Shop/Carrier all
+                  // 0): ambiguous between "genuinely free" and "price not yet
+                  // resolved". Non-blocking — a catch before invoicing, not a
+                  // gate (the CSR can still proceed).
+                  const noPrice =
+                    item.listPrice === 0 &&
+                    item.shopPrice === 0 &&
+                    item.carrierPrice === 0;
+                  const priceCell = noPrice
+                    ? 'py-4 pr-4 text-muted-foreground'
+                    : 'py-4 pr-4 text-foreground';
+                  return (
                   <tr key={item.id} className="border-b border-border/60 last:border-b-0">
                     <td className="py-4 pr-4 text-foreground">{item.partNumber || '—'}</td>
-                    <td className="py-4 pr-4 text-foreground">{item.description}</td>
+                    <td className="py-4 pr-4 text-foreground">
+                      <span className="block">{item.description}</span>
+                      {noPrice && (
+                        <span className="mt-1 flex items-center gap-1 text-xs font-medium text-amber-600">
+                          <svg className="size-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+                            <line x1="12" y1="9" x2="12" y2="13" />
+                            <line x1="12" y1="17" x2="12.01" y2="17" />
+                          </svg>
+                          No price — confirm before invoicing
+                        </span>
+                      )}
+                    </td>
                     <td className="py-4 pr-4 text-foreground">{item.taxable ? 'Yes' : 'No'}</td>
-                    <td className="py-4 pr-4 text-foreground">{money(item.listPrice)}</td>
-                    <td className="py-4 pr-4 text-foreground">{money(item.shopPrice)}</td>
-                    <td className="py-4 pr-4 text-foreground">{money(item.carrierPrice)}</td>
+                    <td className={priceCell}>{money(item.listPrice)}</td>
+                    <td className={priceCell}>{money(item.shopPrice)}</td>
+                    <td className={priceCell}>{money(item.carrierPrice)}</td>
                     <td className="py-4 pr-4">
                       <button
                         type="button"
@@ -2188,7 +2318,8 @@ function PartsAndInvoiceTab({
                       </button>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

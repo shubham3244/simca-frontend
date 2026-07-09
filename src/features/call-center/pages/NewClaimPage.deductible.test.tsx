@@ -28,8 +28,6 @@ function Harness() {
       watch={watch}
       errors={errors}
       control={control}
-      shops={[]}
-      shopsLoading={false}
       lockCreationFields={false}
     />
   );
