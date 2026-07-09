@@ -24,6 +24,7 @@ import { Textarea } from '../../../components/ui/Textarea';
 import { useAppSelector } from '../../../hooks/useAppStore';
 import { useCountry } from '../../../store/country.slice';
 import { isPhoneComplete } from '../../../utils/phone';
+import { formatCurrency } from '../../../utils/format';
 import {
   COUNTRIES,
   POSTAL_CODE_REGEX,
@@ -2026,8 +2027,10 @@ const PlusIcon = (
 
 /** "$280.00" / "-$100.00" — credit lines (buy back, rebate) carry negative
  *  prices, and "$-100.00" reads wrong. */
+// Delegate to the shared en-US currency formatter for thousands separators
+// ($1,205.78) and consistent negatives (-$50.00), matching the rest of the app.
 function money(n: number): string {
-  return n < 0 ? `-$${Math.abs(n).toFixed(2)}` : `$${n.toFixed(2)}`;
+  return formatCurrency(n);
 }
 
 /** Parts-table column header with an info tooltip. The List / Shop / Carrier

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { claimsApi, type PricingPreview } from '../api/claims.api';
+import { formatCurrency } from '../../../utils/format';
 
 interface Props {
   claimIdOrRef: string | null;
@@ -9,8 +10,11 @@ interface Props {
   action?:      ReactNode;
 }
 
+// Delegate to the shared en-US currency formatter so amounts get thousands
+// separators (e.g. $1,205.78) and consistent negative handling (-$1,194.40),
+// matching the rest of the app instead of the old comma-less $1205.78.
 function $(n: number): string {
-  return `$${n.toFixed(2)}`;
+  return formatCurrency(n);
 }
 
 /**
