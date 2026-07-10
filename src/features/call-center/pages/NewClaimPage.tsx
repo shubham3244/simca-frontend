@@ -37,6 +37,7 @@ import { claimsApi } from '../api/claims.api';
 import { customersApi } from '../api/customers.api';
 import { shopsApi, type ShopSummary } from '../api/shops.api';
 import { allowedNextStatuses } from '../utils/claimStatusTransitions';
+import { checkPolicyNumber } from '../utils/carrierPolicyValidators';
 import { AbortClaimModal } from '../components/AbortClaimModal';
 import { AddressAutocomplete } from '../components/AddressAutocomplete';
 import { ClaimLogsModal } from '../components/ClaimLogsModal';
@@ -137,7 +138,7 @@ function sendChecklist(v: NewClaimFormValues, hasBillableLine: boolean): Checkli
     { label: 'Cause of Claim', done: v.causeOfClaim.trim() !== '' },
     { label: 'Effective Date', done: v.effectiveDate !== '' },
     { label: 'Expiry Date',    done: v.expiryDate !== '' },
-    { label: 'Policy Number',  done: v.policyNumber.trim() !== '' },
+    { label: 'Policy Number',  done: v.policyNumber.trim() !== '' && checkPolicyNumber(v.carrier, v.policyNumber).ok },
     { label: 'Address',        done: v.customerAddress.trim() !== '' },
     { label: 'City',           done: v.customerCity.trim() !== '' },
     { label: 'Province/State', done: v.customerProvinceState.trim() !== '' },
@@ -151,7 +152,22 @@ function sendChecklist(v: NewClaimFormValues, hasBillableLine: boolean): Checkli
   ];
 }
 
-const CARRIERS = ['State Farm', 'Geico', 'Allstate', 'Progressive', 'Liberty Mutual', 'BCAA Insurance'];
+const CARRIERS = [
+  // Pre-existing options (Allstate backs the demo pricing chain — keep it).
+  'State Farm',
+  'Geico',
+  'Allstate',
+  'Progressive',
+  'Liberty Mutual',
+  // Canadian carriers with defined policy-number formats (Maheshwar 2026-07) —
+  // selecting one enables the per-carrier policy-number format check.
+  'BCAA Insurance',
+  'CAA - SK & MB',
+  'HD Mutual Insurance',
+  'Heartland Insurance',
+  'Peel Mutual Insurance',
+  'Stratford',
+];
 const CAUSES = [
   'Road Debris',
   'Vandalism',
@@ -1175,16 +1191,15 @@ export function ClaimInformationSection({
    *  Workshop/Shop field, also creation-only, now lives in WorkshopSection.) */
   lockCreationFields: boolean;
 }) {
-  // Soft, non-blocking heuristic (Julie/Maheshwar): a BCAA policy number that
-  // does not start with "CAR" usually means the wrong carrier was selected —
-  // the root cause of wrong rates → credit + rebuild. Warn inline; never block
-  // the save (the CSR may have a legitimate exception).
-  const carrierValue = watch('carrier');
-  const policyValue  = (watch('policyNumber') ?? '').trim();
-  const bcaaPolicyWarning =
-    /bcaa/i.test(carrierValue ?? '') && policyValue !== '' && !/^car/i.test(policyValue)
-      ? 'BCAA policy numbers normally start with "CAR". Double-check the carrier selection or the policy number.'
-      : null;
+  // Soft, non-blocking per-carrier format check (Maheshwar's carrier regexes,
+  // 2026-07). Each insurer issues policy numbers in its own shape, so the number
+  // is validated against the SELECTED carrier. This must NEVER block save —
+  // policyNumber is a send-tier field, so the claim stays saveable while the
+  // number is blank or being corrected. A mismatch is surfaced inline so the CSR
+  // catches a wrong carrier / mistyped number early (the root cause of wrong
+  // rates → credit + rebuild). Unknown carriers are left unchecked.
+  const policyStatus = checkPolicyNumber(watch('carrier'), watch('policyNumber'));
+  const policyFormatWarning = policyStatus.ok ? null : policyStatus.message;
   return (
     <Section
       title="Claim Information"
@@ -1239,8 +1254,8 @@ export function ClaimInformationSection({
             placeholder="POL-2024-12345"
             {...register('policyNumber')}
           />
-          {bcaaPolicyWarning && (
-            <p className="text-sm text-amber-600">{bcaaPolicyWarning}</p>
+          {policyFormatWarning && (
+            <p className="text-sm text-amber-600">{policyFormatWarning}</p>
           )}
         </div>
         <Select label="Windshield on Policy?" {...register('windshieldOnPolicy')}>

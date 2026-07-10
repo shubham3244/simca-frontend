@@ -5,6 +5,7 @@ import { Input } from '../../../components/ui/Input';
 import { Modal } from '../../../components/ui/Modal';
 import { formatChatTimestamp } from '../../../utils/format';
 import { claimsApi } from '../api/claims.api';
+import { checkPolicyNumber } from '../utils/carrierPolicyValidators';
 import type { ClaimDetail } from '../types/claim-detail.types';
 
 interface SendWorkOrderModalProps {
@@ -28,7 +29,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * generates the PDF from saved data — unsaved edits won't appear in the
  * attachment.
  */
-function findMissingRequiredFields(claim: ClaimDetail): string[] {
+export function findMissingRequiredFields(claim: ClaimDetail): string[] {
   const missing: string[] = [];
   if (!claim.causeOfClaim?.trim())             missing.push('Cause of Claim');
   if (!claim.lossDate)                         missing.push('Loss Date');
@@ -36,6 +37,11 @@ function findMissingRequiredFields(claim: ClaimDetail): string[] {
   if (!claim.expiryDate)                       missing.push('Expiry Date');
   if (!claim.source)                           missing.push('Source');
   if (!claim.policyNumber?.trim())             missing.push('Policy Number');
+  // Present but wrong shape for the selected carrier — a work order must not go
+  // out with a policy number the insurer will reject (root cause of wrong rates
+  // → credit + rebuild). Carriers we have no format rule for are not checked.
+  else if (!checkPolicyNumber(claim.carrier, claim.policyNumber).ok)
+    missing.push('Policy Number (format does not match the carrier)');
   if (!claim.customer.firstName?.trim())       missing.push('First Name');
   if (!claim.customer.lastName?.trim())        missing.push('Last Name');
   if (!claim.customer.address?.trim())         missing.push('Address');
