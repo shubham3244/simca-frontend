@@ -15,6 +15,9 @@ export interface ShopSummary {
    *  this desc so the picker surfaces the most-used shops first (preferred-shop
    *  suggestion — Julie 2026-07-10). */
   jobCount: number;
+  /** Preferred-vendor ranking: > 0 = preferred (shown with a marker, sorted to
+   *  the top), < 0 = avoided (sorted last), 0 = neutral. */
+  priority: number;
 }
 
 export const shopsApi = {

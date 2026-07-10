@@ -13,9 +13,9 @@ import { WorkshopSection, defaultValues } from './NewClaimPage';
  * hard-gating would make location a de-facto save requirement.
  */
 const SHOPS = [
-  { id: 'shop-1', name: 'Downtown Auto Glass', email: 'a@example.com', jobCount: 142 },
-  { id: 'shop-3', name: 'Eastside Glass', email: 'c@example.com', jobCount: 1 },
-  { id: 'shop-2', name: 'Westside Windshields', email: 'b@example.com', jobCount: 0 },
+  { id: 'shop-1', name: 'Downtown Auto Glass', email: 'a@example.com', jobCount: 142, priority: 10 },
+  { id: 'shop-3', name: 'Eastside Glass', email: 'c@example.com', jobCount: 1, priority: 0 },
+  { id: 'shop-2', name: 'Westside Windshields', email: 'b@example.com', jobCount: 0, priority: 0 },
 ];
 
 function Harness() {
@@ -69,8 +69,9 @@ describe('New Claim — Workshop/Shop location nudge (FE)', () => {
     expect(screen.getByLabelText(/workshop\/shop/i)).toBeEnabled();
     // Options show the job count (ranked most-used first); a shop with 0 jobs
     // shows just its name.
+    // preferred shop (priority > 0) is marked with a star
     expect(
-      screen.getByRole('option', { name: /Downtown Auto Glass\s+.\s+142 jobs/i }),
+      screen.getByRole('option', { name: /★\s*Downtown Auto Glass\s+.\s+142 jobs/i }),
     ).toBeInTheDocument();
     // singular label for exactly 1 job
     expect(

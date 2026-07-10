@@ -1387,7 +1387,7 @@ export function WorkshopSection({
       description={
         lockCreationFields
           ? 'The shop assigned to this claim (set at creation and not editable).'
-          : 'Choose the shop for this claim — most-used shops are listed first.'
+          : 'Choose the shop for this claim — preferred (★) and most-used shops are listed first.'
       }
     >
       <div className="md:col-span-2">
@@ -1417,6 +1417,7 @@ export function WorkshopSection({
           </option>
           {shops.map((s) => (
             <option key={s.id} value={s.id}>
+              {s.priority > 0 ? '★ ' : ''}
               {s.jobCount > 0
                 ? `${s.name} — ${s.jobCount} ${s.jobCount === 1 ? 'job' : 'jobs'}`
                 : s.name}
