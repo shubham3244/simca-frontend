@@ -1387,7 +1387,7 @@ export function WorkshopSection({
       description={
         lockCreationFields
           ? 'The shop assigned to this claim (set at creation and not editable).'
-          : "Choose the shop for this claim. Enter the customer's location above first so you can pick the one nearest them."
+          : 'Choose the shop for this claim — most-used shops are listed first.'
       }
     >
       <div className="md:col-span-2">
@@ -1403,7 +1403,7 @@ export function WorkshopSection({
           error={errors.shopId?.message}
           helperText={
             nudgeLocation
-              ? "Tip: enter the customer's location above first — the shop should be the one nearest them."
+              ? "Tip: enter the customer's location above first — it helps you pick the right shop for their area."
               : undefined
           }
           {...register('shopId', { required: 'Workshop/Shop is required' })}
@@ -1417,7 +1417,9 @@ export function WorkshopSection({
           </option>
           {shops.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.name}
+              {s.jobCount > 0
+                ? `${s.name} — ${s.jobCount} ${s.jobCount === 1 ? 'job' : 'jobs'}`
+                : s.name}
             </option>
           ))}
         </Select>

@@ -11,6 +11,10 @@ export interface ShopSummary {
   /** Body-shop inbox — used to prefill the Work Order send recipient. Null when
    *  the shop has no email on file yet. */
   email: string | null;
+  /** Number of jobs (claims) this shop has handled. The list arrives sorted by
+   *  this desc so the picker surfaces the most-used shops first (preferred-shop
+   *  suggestion — Julie 2026-07-10). */
+  jobCount: number;
 }
 
 export const shopsApi = {
