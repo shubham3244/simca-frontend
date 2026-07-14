@@ -918,20 +918,19 @@ export function NewClaimPage() {
                 control={control}
                 lockCreationFields={isSaved}
               />
+              <WorkshopSection
+                register={register}
+                errors={errors}
+                shops={shops}
+                shopsLoading={shopsLoading}
+                lockCreationFields={isSaved}
+              />
               <CustomerInformationSection
                 register={register}
                 errors={errors}
                 control={control}
                 setValue={setValue}
                 customerCountry={watchedCountry as CountryCode | ''}
-              />
-              <WorkshopSection
-                register={register}
-                errors={errors}
-                watch={watch}
-                shops={shops}
-                shopsLoading={shopsLoading}
-                lockCreationFields={isSaved}
               />
               <VehicleInformationSection
                 register={register}
@@ -1363,39 +1362,27 @@ export function ClaimInformationSection({
   );
 }
 
-/** The shop is placed AFTER Customer Information (it used to sit at the top of
- *  the form, before the address was even entered): for a glass claim the shop
- *  should be chosen by proximity to the customer, so we want the location on
- *  screen when picking. We NUDGE the CSR to enter the location first (helper
- *  text) but deliberately do NOT hard-disable the field on a missing location —
- *  shopId is a SAVE-tier requirement while city/postal are SEND-tier, so gating
- *  the shop on location would make location a de-facto save requirement and
- *  break the "save now, collect the address later" flow the two-tier checklist
- *  allows. (Distance ranking / in-network filtering need Shop location +
- *  carrier-network data the backend does not have yet — see the shop-locator
- *  note.) In edit mode the shop is creation-only and rendered read-only. */
+/** The shop sits near the top of the form, with the claim setup and before
+ *  Customer Information. (It was briefly moved below Customer to support a
+ *  proximity / nearest-shop picker — choosing the shop by distance to the
+ *  customer's location — but that feature isn't being built: distance ranking /
+ *  in-network filtering need Shop location + carrier-network data the backend
+ *  doesn't have yet, see the shop-locator note. So the shop is back in its
+ *  original place, and the shopId stays a SAVE-tier requirement.) In edit mode
+ *  the shop is creation-only and rendered read-only. */
 export function WorkshopSection({
   register,
   errors,
-  watch,
   shops,
   shopsLoading,
   lockCreationFields,
 }: RegisterProps & {
-  watch:              UseFormWatch<NewClaimFormValues>;
   shops:              ShopSummary[];
   shopsLoading:       boolean;
   /** When true (edit mode) the shop is read-only — it's creation-only on the
    *  BE (UpdateClaimDto rejects it) so the UI must prevent edits. */
   lockCreationFields: boolean;
 }) {
-  const locationEntered =
-    (watch('customerCity') ?? '').trim() !== '' ||
-    (watch('customerPostalCode') ?? '').trim() !== '';
-  // Soft nudge only (see component doc): show the location-first hint on a new
-  // claim until a city/postal is entered — never disable the field on it.
-  const nudgeLocation = !lockCreationFields && !locationEntered;
-
   return (
     <Section
       title="Workshop / Shop"
@@ -1416,11 +1403,6 @@ export function WorkshopSection({
               : undefined
           }
           error={errors.shopId?.message}
-          helperText={
-            nudgeLocation
-              ? "Tip: enter the customer's location above first — it helps you pick the right shop for their area."
-              : undefined
-          }
           {...register('shopId', { required: 'Workshop/Shop is required' })}
         >
           <option value="">
