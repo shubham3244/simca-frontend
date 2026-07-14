@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../utils/cn';
 import { useAppSelector } from '../../../hooks/useAppStore';
-import { formatCurrency } from '../../../utils/format';
+import { formatCurrency, formatDate } from '../../../utils/format';
 import { batchesApi, type ExportRow } from '../api/batches.api';
 import type { ApiErrorResponse } from '../../../types/api.types';
 import type { BatchedInvoice } from '../types/batch.types';
@@ -187,7 +187,7 @@ export function BatchedInvoicesPage() {
                       {formatCurrency(batch.totalAmount)}
                     </td>
                     <td className="py-4 pr-4 text-foreground">
-                      {new Date(batch.dateCreated).toLocaleDateString()}
+                      {formatDate(batch.dateCreated)}
                     </td>
                     <td className="py-4 pr-4">
                       <ExportedBadge exported={batch.exported} />

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { formatCurrency } from '../../../utils/format';
+import { formatCurrency, formatDate } from '../../../utils/format';
 import { batchesApi, type BatchInvoice } from '../api/batches.api';
 import type { ApiErrorResponse } from '../../../types/api.types';
 
@@ -89,13 +89,13 @@ export function BatchDetailPage() {
                     <td className="py-4 pr-4 text-foreground">{r.customerName || '—'}</td>
                     <td className="py-4 pr-4 text-foreground">{r.vehicle || '—'}</td>
                     <td className="py-4 pr-4 text-foreground">{r.invoiceNumber}</td>
-                    <td className="py-4 pr-4 text-foreground">{r.invoiceDate ? new Date(r.invoiceDate).toLocaleDateString() : '—'}</td>
+                    <td className="py-4 pr-4 text-foreground">{r.invoiceDate ? formatDate(r.invoiceDate) : '—'}</td>
                     <td className="py-4 pr-4 text-right text-foreground">{formatCurrency(r.preTaxAmount)}</td>
                     <td className="py-4 pr-4 text-right text-foreground">{formatCurrency(r.taxAmount)}</td>
                     <td className="py-4 pr-4 text-right text-foreground">{formatCurrency(r.shopAdminFee)}</td>
                     <td className="py-4 pr-4 text-right text-foreground">{formatCurrency(r.deductible)}</td>
                     <td className="py-4 pr-4 text-right font-medium text-foreground">{formatCurrency(r.totalSum)}</td>
-                    <td className="py-4 pr-4 text-foreground">{r.exportedAt ? new Date(r.exportedAt).toLocaleDateString() : '—'}</td>
+                    <td className="py-4 pr-4 text-foreground">{r.exportedAt ? formatDate(r.exportedAt) : '—'}</td>
                   </tr>
                 ))
               )}
