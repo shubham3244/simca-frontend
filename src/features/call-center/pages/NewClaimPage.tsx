@@ -1752,9 +1752,12 @@ function VehicleInformationSection({
         setValue('vehicleModel', res.decoded.model,       { shouldDirty: true });
         setMakeId(null);
         setModelId(null);
-        // No NAGS match → clear any stale body style/options left from a prior
-        // VIN and drop the suggestion state; the CSR picks from the lists.
+        // No NAGS match → clear any stale MODEL + body options left from a prior
+        // VIN (else the previous make's models linger under the new make — e.g.
+        // Ram's models showing under Ford) and drop the suggestion state; the
+        // CSR picks fresh from the lists.
         setValue('vehicleBodyStyle', '', { shouldDirty: true });
+        setModels([]);
         setBodyStyles([]);
         setBodyPickPending(false);
         toast.warning(
