@@ -144,6 +144,17 @@ export function GenerateInvoiceModal({
         { duration: 8000 },
       );
       onGenerated(invoice);
+      // Previously Generate created the invoice record but downloaded nothing,
+      // so the CSR never got a PDF. Hand them the claim's printable document
+      // (the work-order PDF — the only PDF the backend renders today) on
+      // generate. Best-effort: the invoice is already saved server-side, so a
+      // PDF-fetch failure must NOT surface as a generate failure — nudge the
+      // CSR to retry via "Print Claim" instead.
+      try {
+        await claimsApi.downloadWorkOrderPdf(claimIdOrRef);
+      } catch {
+        toast.error('Invoice saved, but the PDF download failed — use "Print Claim" to retry.');
+      }
       onClose();
     } catch (err) {
       const apiErr = err as ApiErrorResponse | undefined;
