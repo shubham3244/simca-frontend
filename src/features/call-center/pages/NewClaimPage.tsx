@@ -38,6 +38,7 @@ import { customersApi } from '../api/customers.api';
 import { shopsApi, type ShopSummary } from '../api/shops.api';
 import { allowedNextStatuses } from '../utils/claimStatusTransitions';
 import { checkPolicyNumber } from '../utils/carrierPolicyValidators';
+import { checkPolicyDates } from '../utils/policyDateValidators';
 import { AbortClaimModal } from '../components/AbortClaimModal';
 import { AddressAutocomplete } from '../components/AddressAutocomplete';
 import { ClaimLogsModal } from '../components/ClaimLogsModal';
@@ -1199,6 +1200,16 @@ export function ClaimInformationSection({
   // rates → credit + rebuild). Unknown carriers are left unchecked.
   const policyStatus = checkPolicyNumber(watch('carrier'), watch('policyNumber'));
   const policyFormatWarning = policyStatus.ok ? null : policyStatus.message;
+  // Soft advisory: is the loss date inside the policy's coverage window? Same
+  // send-tier rule as the policy-number check — flags a likely wrong period or
+  // carrier inline (loss before the effective date / after the expiry date),
+  // never blocks save. Blank dates are ignored (still being entered).
+  const policyDateStatus = checkPolicyDates(
+    watch('effectiveDate'),
+    watch('expiryDate'),
+    watch('lossDate'),
+  );
+  const policyDateWarning = policyDateStatus.ok ? null : policyDateStatus.message;
   return (
     <Section
       title="Claim Information"
@@ -1338,6 +1349,11 @@ export function ClaimInformationSection({
             />
           )}
         />
+        {/* Soft coverage-window advisory — spans the row below the date pickers.
+            Never blocks; mirrors the policy-number hint. */}
+        {policyDateWarning && (
+          <p className="text-sm text-amber-600 md:col-span-3">{policyDateWarning}</p>
+        )}
       </FieldGroup>
 
       <FieldGroup label="Loss details">
