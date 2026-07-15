@@ -2181,6 +2181,20 @@ export function PartsAndInvoiceTab({
     setRefreshKey((k) => k + 1);
   };
 
+  // Re-price when the SAVED carrier changes. The BE pricing-preview resolves the
+  // effective rule from the claim's carrier/insurer, so switching carriers must
+  // re-fetch the totals to re-price the parts under the new rule. carrierValue
+  // comes from the saved claim, so it only changes AFTER the carrier is persisted
+  // (never a stale pre-save fetch). Skip the first population (empty → carrier):
+  // TotalsPanel already fetches when the claim mounts (claimIdOrRef appears).
+  const prevCarrierRef = useRef(carrierValue);
+  useEffect(() => {
+    if (prevCarrierRef.current === carrierValue) return;
+    const wasFirstPopulation = prevCarrierRef.current.trim() === '';
+    prevCarrierRef.current = carrierValue;
+    if (!wasFirstPopulation) setRefreshKey((k) => k + 1);
+  }, [carrierValue]);
+
   // Prerequisites for a NAGS / calibration part add, in CSR-facing terms. The
   // NAGS catalog lookup needs a fully-resolved vehicle; pricing needs carrier +
   // workshop. Customer info is intentionally NOT required (Akash 2026-06-26).
