@@ -97,4 +97,25 @@ describe('NewClaimPage — VIN auto-decode', () => {
 
     expect(vehiclesApi.vinLookup).toHaveBeenCalledTimes(1);
   });
+
+  it('auto-selects the decoded make on a VIN no-match so the model cascade loads (Bug B)', async () => {
+    vi.mocked(vehiclesApi.vinLookup).mockResolvedValueOnce({
+      vin: OTHER_VIN,
+      decoded: { make: 'Ford', model: 'F-350', year: 2022 },
+      matched: null,
+      suggestion: null,
+    } as never);
+    // The year's makes include Ford → the resolve effect can auto-select it.
+    vi.mocked(vehiclesApi.makes).mockResolvedValue([{ id: '10', label: 'Ford' }] as never);
+
+    const vin = await renderForm();
+    fireEvent.change(vin, { target: { value: OTHER_VIN } });
+
+    // After the no-match, once makes load the effect auto-selects Ford and loads
+    // its models — proving the cascade no longer dead-ends on "pick a make first".
+    await waitFor(
+      () => expect(vehiclesApi.models).toHaveBeenCalledWith(expect.anything(), 10),
+      { timeout: 3000 },
+    );
+  });
 });

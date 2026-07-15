@@ -1627,6 +1627,9 @@ function VehicleInformationSection({
   // level. Typing free text clears them (we no longer know the id).
   const [makeId,  setMakeId]  = useState<number | null>(null);
   const [modelId, setModelId] = useState<number | null>(null);
+  // After a VIN no-match, holds the decoded make name to auto-select once the
+  // year's makes finish loading (so the cascade doesn't dead-end on "pick a make").
+  const [pendingMakeName, setPendingMakeName] = useState<string | null>(null);
 
   const [makes,      setMakes]      = useState<VehicleLookupItem[]>([]);
   const [models,     setModels]     = useState<VehicleLookupItem[]>([]);
@@ -1668,6 +1671,25 @@ function VehicleInformationSection({
       .finally(() => { if (!aborted) setMakesLoading(false); });
     return () => { aborted = true; };
   }, [year, yearValid]);
+
+  // After a VIN no-match, auto-select the decoded make once the year's makes
+  // have loaded — so the model/body cascade is ready without the CSR re-picking
+  // the make. Best-effort, one attempt; yields to a manual make selection.
+  useEffect(() => {
+    if (!pendingMakeName) return;
+    if (makeId != null) { setPendingMakeName(null); return; } // CSR picked → don't override
+    if (makesLoading || makes.length === 0) return;           // wait for makes to load
+    const target = pendingMakeName.trim().toLowerCase();
+    const m = makes.find((x) => String(x.label).trim().toLowerCase() === target);
+    setPendingMakeName(null); // one attempt, matched or not
+    if (m && yearValid) {
+      const mid = Number(m.id);
+      setMakeId(mid);
+      void loadModels(year, mid);
+    }
+    // loadModels is behaviorally stable; omitted from deps to avoid churn.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingMakeName, makeId, makes, makesLoading, year, yearValid]);
 
   async function loadModels(forYear: number, forMakeId: number) {
     setModelsLoading(true);
@@ -1760,6 +1782,9 @@ function VehicleInformationSection({
         setModels([]);
         setBodyStyles([]);
         setBodyPickPending(false);
+        // Ask the effect below to auto-select the decoded make once the year's
+        // makes load, so the CSR doesn't have to re-pick it to open the cascade.
+        setPendingMakeName(res.decoded.make);
         toast.warning(
           'This VIN did not match the catalog — choose Make, Model, and Body Style from the lists below.',
         );
