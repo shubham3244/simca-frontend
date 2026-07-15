@@ -55,4 +55,23 @@ describe('TotalsPanel — deductible exceeds repair cost', () => {
     ).not.toBeInTheDocument();
     expect(screen.getByText('-$300.00')).toBeInTheDocument();
   });
+
+  it('never shows $NaN when the backend omits appliedDeductible/totalDue (version skew) — derives them', async () => {
+    (claimsApi.getPricingPreview as ReturnType<typeof vi.fn>).mockResolvedValue(
+      preview({
+        total: 1000,
+        deductible: 100,
+        // Older BE (pre-4dc7fde) returns deductible but not these:
+        appliedDeductible: undefined,
+        totalDue: undefined,
+        deductibleExceedsCost: undefined,
+      }),
+    );
+    renderWithProviders(<TotalsPanel claimIdOrRef="WC-3" refreshKey={0} />);
+
+    expect(await screen.findByText('Amount due')).toBeInTheDocument();
+    expect(screen.queryByText('$NaN')).not.toBeInTheDocument();
+    expect(screen.getByText('-$100.00')).toBeInTheDocument(); // derived: min(100, 1000)
+    expect(screen.getByText('$900.00')).toBeInTheDocument();  // derived: 1000 - 100
+  });
 });

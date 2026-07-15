@@ -86,6 +86,19 @@ export function TotalsPanel({ claimIdOrRef, refreshKey, action }: Props) {
 
   const { subtotals, preTaxAmount, adminFee, adminFeeKind, tax, total, deductible, appliedDeductible, deductibleExceedsCost, totalDue } = preview;
 
+  // Defensive: an older / version-skewed backend may omit appliedDeductible,
+  // totalDue, or deductibleExceedsCost (added with the deductible-cap refinement,
+  // BE commit 4dc7fde). Derive them on the FE — mirroring the BE math — so the
+  // panel never renders "$NaN" against a backend that predates those fields.
+  // When the BE does return them, Number.isFinite passes and its values win.
+  const cappedDeductible = Number.isFinite(appliedDeductible)
+    ? appliedDeductible
+    : Math.min(deductible, Math.max(0, total));
+  const amountDue = Number.isFinite(totalDue)
+    ? totalDue
+    : Math.round((total - cappedDeductible) * 100) / 100;
+  const exceedsCost = deductibleExceedsCost ?? (total > 0 && deductible > total);
+
   // Hoist the tax regime into the header so the regime is visible at the
   // top of the panel rather than only inside the per-component dl rows
   // below. Both seeded rules are named 'default' version=1, so without
@@ -180,11 +193,11 @@ export function TotalsPanel({ claimIdOrRef, refreshKey, action }: Props) {
         {deductible > 0 && (
           <>
             <dt className="text-muted-foreground">
-              Less deductible{deductibleExceedsCost ? ' (capped at total)' : ''}
+              Less deductible{exceedsCost ? ' (capped at total)' : ''}
             </dt>
-            <dd className="text-right text-foreground">{$(-appliedDeductible)}</dd>
+            <dd className="text-right text-foreground">{$(-cappedDeductible)}</dd>
             <dt className="text-base font-semibold text-foreground">Amount due</dt>
-            <dd className="text-right text-base font-semibold text-foreground">{$(totalDue)}</dd>
+            <dd className="text-right text-base font-semibold text-foreground">{$(amountDue)}</dd>
           </>
         )}
       </dl>
@@ -192,7 +205,7 @@ export function TotalsPanel({ claimIdOrRef, refreshKey, action }: Props) {
       {/* Julie (2026-07-10): when the deductible exceeds the repair cost the claim
           does not proceed through insurance — no credit is owed. Flag it so the
           CSR doesn't submit it as an insurance claim. */}
-      {deductibleExceedsCost && (
+      {exceedsCost && (
         <div className="mt-3 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           <svg className="mt-0.5 size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
