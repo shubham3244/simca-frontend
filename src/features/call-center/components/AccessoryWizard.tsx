@@ -234,7 +234,15 @@ export function AccessoryWizard({
         : Math.max(1, row.defaultQuantity);
       return {
         ...prev,
-        [k]: { qty: defaultQty, price: 0, row, kind: selectedKind },
+        [k]: {
+          qty: defaultQty,
+          // Pre-fill moulding/hardware with the NAGS list price so the CSR isn't
+          // asked to price parts they don't handle (adhesive is rule-priced at
+          // the BE → this value is ignored there). Still overridable.
+          price: selectedKind === 'ADHESIVE' ? 0 : (row.price ?? 0),
+          row,
+          kind: selectedKind,
+        },
       };
     });
   }
@@ -564,7 +572,10 @@ export function AccessoryWizard({
                           step="0.01"
                           min="0"
                           disabled={!checked}
-                          value={sel?.price ?? 0}
+                          // Show the NAGS list price as the default even before the
+                          // row is checked, so the CSR sees a real price (not $0) and
+                          // never has to key one in for a part they don't handle.
+                          value={sel?.price ?? row.price ?? 0}
                           onChange={(e) => updateSelection(row, { price: Number(e.target.value) })}
                           className="ml-auto w-24 text-right"
                         />

@@ -781,6 +781,11 @@ export interface NagsAccessoryRow {
   /** True when this hardware has linked notes; FE shows "See notes" link
    *  that lazy-loads via /hardware/notes on click. */
   hasNotes:        boolean;
+  /** Suggested per-unit price from the NAGS catalog (NAGS_HW_PRC). The wizard
+   *  pre-fills it for moulding/hardware so the CSR isn't asked to price parts
+   *  they don't handle (still overridable). Null when the catalog has no price
+   *  for the part → CSR keys it in. Adhesive ignores this (rule-priced). */
+  price:           number | null;
 }
 
 export interface AddPartInput {
