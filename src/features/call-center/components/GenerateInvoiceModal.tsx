@@ -54,7 +54,10 @@ export function GenerateInvoiceModal({
   onGenerated,
 }: GenerateInvoiceModalProps) {
   const [invoiceDate,   setInvoiceDate]   = useState('');
-  const [shopAdminFee,  setShopAdminFee]  = useState('0');
+  // Empty (not '0') so the field shows the "Auto: $15.00" placeholder + reads as
+  // an optional OVERRIDE, matching the Deductible / Tax fields below. Blank and 0
+  // both mean "use the rule's fee" (submit only sends shopAdminFee when > 0).
+  const [shopAdminFee,  setShopAdminFee]  = useState('');
   const [deductible,    setDeductible]    = useState('');
   const [taxOverride,   setTaxOverride]   = useState('');
   const [submitting,    setSubmitting]    = useState(false);
@@ -74,7 +77,7 @@ export function GenerateInvoiceModal({
   useEffect(() => {
     if (!isOpen) return;
     setInvoiceDate(new Date().toISOString().slice(0, 10));
-    setShopAdminFee('0');
+    setShopAdminFee('');
     setDeductible('');
     setTaxOverride('');
     setAutoTaxLabel(null);
