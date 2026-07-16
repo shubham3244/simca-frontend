@@ -185,12 +185,13 @@ export function TotalsPanel({ claimIdOrRef, refreshKey, action }: Props) {
           </span>
         ))}
 
-        {/* Admin fee is taxed at GST only (5%) — a separate line from the
-            province tax above (mirrors the prod invoice's "Shop Admin Fee Tax").
-            Absent on an older backend → falsy → hidden, and total still holds. */}
+        {/* Admin fee is taxed at the region's GST/HST only (exempt PST/QST) — a
+            separate line from the province tax above (mirrors the prod invoice's
+            "Shop Admin Fee Tax"). Region-dependent (HST in ON, GST elsewhere), so
+            the label stays generic. Absent on an older backend → hidden, total holds. */}
         {!!adminFeeTax && adminFeeTax > 0 && (
           <span className="contents">
-            <dt className="text-muted-foreground">Admin fee tax (GST)</dt>
+            <dt className="text-muted-foreground">Admin fee tax</dt>
             <dd className="text-right text-foreground">{$(adminFeeTax)}</dd>
           </span>
         )}

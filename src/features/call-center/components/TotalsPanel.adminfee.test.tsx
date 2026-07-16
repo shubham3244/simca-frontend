@@ -3,9 +3,10 @@ import { renderWithProviders } from '../../../test-utils';
 import { TotalsPanel } from './TotalsPanel';
 import { claimsApi } from '../api/claims.api';
 
-// The shop admin fee is taxed at GST only (5%), a separate line from the province
-// tax on parts/labour (Akash 2026-07-16, confirmed vs a prod invoice). The panel
-// must show that line or the displayed rows won't sum to the total.
+// The shop admin fee is taxed at the region's GST/HST (exempt PST/QST), a separate
+// line from the province tax on parts/labour (Julie 2026-07-16). The panel must
+// show that line (generic "Admin fee tax" label — region-dependent) or the
+// displayed rows won't sum to the total.
 vi.mock('../api/claims.api', () => ({
   claimsApi: { getPricingPreview: vi.fn() },
 }));
@@ -35,7 +36,7 @@ describe('TotalsPanel — admin fee GST tax line', () => {
     (claimsApi.getPricingPreview as ReturnType<typeof vi.fn>).mockResolvedValue(bcaaPreview());
     renderWithProviders(<TotalsPanel claimIdOrRef="BC-1" refreshKey={0} />);
 
-    expect(await screen.findByText(/admin fee tax \(gst\)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/admin fee tax/i)).toBeInTheDocument();
     expect(screen.getByText('$0.75')).toBeInTheDocument();   // admin GST (5% of $15)
     expect(screen.getByText('$35.88')).toBeInTheDocument();  // province HST (13% of glass, admin excluded)
     expect(screen.getByText('$327.63')).toBeInTheDocument(); // total = 291 + 35.88 + 0.75
