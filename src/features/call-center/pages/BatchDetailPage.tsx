@@ -70,6 +70,7 @@ export function BatchDetailPage() {
                 <th className="py-3 pr-4 text-right font-medium">Pre-tax</th>
                 <th className="py-3 pr-4 text-right font-medium">Tax</th>
                 <th className="py-3 pr-4 text-right font-medium">Admin Fee</th>
+                <th className="py-3 pr-4 text-right font-medium">Admin Tax</th>
                 <th className="py-3 pr-4 text-right font-medium">Deductible</th>
                 <th className="py-3 pr-4 text-right font-medium">Total</th>
                 <th className="py-3 pr-4 font-medium">Exported</th>
@@ -77,11 +78,11 @@ export function BatchDetailPage() {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={11} className="py-12 text-center text-sm text-muted-foreground">Loading…</td></tr>
+                <tr><td colSpan={12} className="py-12 text-center text-sm text-muted-foreground">Loading…</td></tr>
               ) : error ? (
-                <tr><td colSpan={11} className="py-12 text-center text-sm text-destructive">{error}</td></tr>
+                <tr><td colSpan={12} className="py-12 text-center text-sm text-destructive">{error}</td></tr>
               ) : rows.length === 0 ? (
-                <tr><td colSpan={11} className="py-12 text-center text-sm text-muted-foreground">No invoices in this batch.</td></tr>
+                <tr><td colSpan={12} className="py-12 text-center text-sm text-muted-foreground">No invoices in this batch.</td></tr>
               ) : (
                 rows.map((r) => (
                   <tr key={r.id} className="border-b border-border/60 last:border-b-0">
@@ -93,6 +94,7 @@ export function BatchDetailPage() {
                     <td className="py-4 pr-4 text-right text-foreground">{formatCurrency(r.preTaxAmount)}</td>
                     <td className="py-4 pr-4 text-right text-foreground">{formatCurrency(r.taxAmount)}</td>
                     <td className="py-4 pr-4 text-right text-foreground">{formatCurrency(r.shopAdminFee)}</td>
+                    <td className="py-4 pr-4 text-right text-foreground">{formatCurrency(r.shopAdminTax)}</td>
                     <td className="py-4 pr-4 text-right text-foreground">{formatCurrency(r.deductible)}</td>
                     <td className="py-4 pr-4 text-right font-medium text-foreground">{formatCurrency(r.totalSum)}</td>
                     <td className="py-4 pr-4 text-foreground">{r.exportedAt ? formatDate(r.exportedAt) : '—'}</td>

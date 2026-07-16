@@ -42,6 +42,10 @@ export interface BatchInvoice {
   preTaxAmount:  number;
   taxAmount:     number;
   shopAdminFee:  number;
+  /** GST on the admin fee (5%), separate from taxAmount (province tax on
+   *  parts/labour). Needed so the row reconciles: preTax + tax + adminTax
+   *  − deductible = totalSum. */
+  shopAdminTax:  number;
   deductible:    number;
   totalSum:      number;
   exportedAt:    string | null;
