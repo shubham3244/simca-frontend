@@ -887,6 +887,10 @@ export interface PricingPreview {
    *  Surfaced so the UI can label it instead of hiding it inside the subtotal. */
   adminFee:     number;
   adminFeeKind: 'REPLACE' | 'REPAIR' | 'NONE';
+  /** Tax on the admin fee — GST only (5%), a separate line from `tax` (which is
+   *  the province tax on parts/labour). Mirrors the prod invoice's "Shop Admin
+   *  Fee Tax". May be absent from an older backend → treat as 0. */
+  adminFeeTax?: number;
   tax:          { components: ComputedTaxComponent[]; total: number };
   total:        number;
   deductible:   number;

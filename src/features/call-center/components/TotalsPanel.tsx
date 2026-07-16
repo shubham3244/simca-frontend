@@ -84,7 +84,7 @@ export function TotalsPanel({ claimIdOrRef, refreshKey, action }: Props) {
 
   if (!preview) return null;
 
-  const { subtotals, preTaxAmount, adminFee, adminFeeKind, tax, total, deductible, appliedDeductible, deductibleExceedsCost, totalDue } = preview;
+  const { subtotals, preTaxAmount, adminFee, adminFeeKind, adminFeeTax, tax, total, deductible, appliedDeductible, deductibleExceedsCost, totalDue } = preview;
 
   // Defensive: an older / version-skewed backend may omit appliedDeductible,
   // totalDue, or deductibleExceedsCost (added with the deductible-cap refinement,
@@ -184,6 +184,16 @@ export function TotalsPanel({ claimIdOrRef, refreshKey, action }: Props) {
             <dd className="text-right text-foreground">{$(c.amount)}</dd>
           </span>
         ))}
+
+        {/* Admin fee is taxed at GST only (5%) — a separate line from the
+            province tax above (mirrors the prod invoice's "Shop Admin Fee Tax").
+            Absent on an older backend → falsy → hidden, and total still holds. */}
+        {!!adminFeeTax && adminFeeTax > 0 && (
+          <span className="contents">
+            <dt className="text-muted-foreground">Admin fee tax (GST)</dt>
+            <dd className="text-right text-foreground">{$(adminFeeTax)}</dd>
+          </span>
+        )}
 
         <dt className="mt-1 col-span-2 border-t border-border" />
 
