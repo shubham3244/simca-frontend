@@ -3,8 +3,9 @@ import { toast } from 'sonner';
 import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
+import { Select } from '../../../components/ui/Select';
 import { Checkbox } from '../../../components/ui/Checkbox';
-import { claimsApi } from '../api/claims.api';
+import { claimsApi, type AddPartInput } from '../api/claims.api';
 import type { ApiErrorResponse } from '../../../types/api.types';
 
 interface AddCustomPartModalProps {
@@ -15,11 +16,31 @@ interface AddCustomPartModalProps {
   onComplete:   () => void;
 }
 
+// Line types a CSR can attach to a manual (non-NAGS) part. The NAGS accessory
+// wizard — which normally tags a line MOULDING/HARDWARE and lets the backend
+// rule-price it — is gated on a resolved vehicle/body-style, so when it's off
+// the app steers CSRs here (NewClaimPage: "add mouldings via Add Custom Part").
+// Carrying the real line type means a custom moulding still lands as MOULDING
+// and picks up the carrier rule's flat rate (backend auto-prices it when the
+// shop price is left at $0) instead of a silent $0 'OTHER' sundry. OTHER stays
+// the generic, never-rule-priced fallback.
+type CustomLineType = Extract<
+  NonNullable<AddPartInput['lineType']>,
+  'OTHER' | 'MOULDING' | 'HARDWARE'
+>;
+const CUSTOM_LINE_TYPES: ReadonlyArray<{ value: CustomLineType; label: string }> = [
+  { value: 'OTHER',    label: 'Other / sundry' },
+  { value: 'MOULDING', label: 'Moulding' },
+  { value: 'HARDWARE', label: 'Hardware' },
+];
+
 /**
  * Sprint 3 — Add Custom Part. For lines that aren't in the NAGS catalog:
- * sundries, shop supplies, OEM-direct parts, one-off charges. Posts through
- * the existing addPart endpoint with lineType='OTHER' (which audits as
- * claim.part_added).
+ * sundries, shop supplies, OEM-direct parts, one-off charges, and — when the
+ * NAGS accessory wizard is unavailable — mouldings/hardware. The line-type
+ * selector routes those to the right bucket so the backend can rule-price a
+ * $0 moulding/hardware instead of leaving it at $0. Audits by the chosen type
+ * (claim.moulding_added / claim.hardware_added / claim.part_added).
  *
  * Pricing: carrierPrice mirrors shopPrice automatically — per Julie
  * (2026-06-10) the insurer currently receives the shop price; the spread
@@ -34,6 +55,7 @@ export function AddCustomPartModal({
 }: AddCustomPartModalProps) {
   const [partNumber,  setPartNumber]  = useState('');
   const [description, setDescription] = useState('');
+  const [lineType,    setLineType]    = useState<CustomLineType>('OTHER');
   const [quantity,    setQuantity]    = useState('1');
   const [taxable,     setTaxable]     = useState(true);
   const [listPrice,   setListPrice]   = useState('0');
@@ -48,6 +70,7 @@ export function AddCustomPartModal({
     if (!isOpen) return;
     setPartNumber('');
     setDescription('');
+    setLineType('OTHER');
     setQuantity('1');
     setTaxable(true);
     setListPrice('0');
@@ -90,7 +113,7 @@ export function AddCustomPartModal({
         description:  description.trim() || undefined,
         quantity:     qty,
         taxable,
-        lineType:     'OTHER',
+        lineType,
         listPrice:    list,
         shopPrice:    shop,
         carrierPrice: shop, // carrier = shop today (Julie, 2026-06-10)
@@ -128,6 +151,23 @@ export function AddCustomPartModal({
           value={description}
           onChange={(e) => setDescription(e.target.value)}
         />
+
+        <Select
+          label="Line type"
+          value={lineType}
+          onChange={(e) => setLineType(e.target.value as CustomLineType)}
+          helperText={
+            lineType === 'MOULDING'
+              ? 'Leave Shop Price at $0 to auto-apply the carrier rule’s moulding rate.'
+              : lineType === 'HARDWARE'
+                ? 'No carrier hardware rate is configured yet — enter the price manually.'
+                : 'Generic line — priced from the values you enter below.'
+          }
+        >
+          {CUSTOM_LINE_TYPES.map((t) => (
+            <option key={t.value} value={t.value}>{t.label}</option>
+          ))}
+        </Select>
 
         <div className="grid grid-cols-2 gap-3">
           <Input
