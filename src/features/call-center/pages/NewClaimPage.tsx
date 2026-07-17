@@ -2144,6 +2144,8 @@ interface PartsAndInvoiceTabProps {
     shopPrice:    number;
     carrierPrice: number;
     nagsPartId:   string | null;
+    /** GLASS / REPAIR / MOULDING / … — exempts REPAIR from the "No price" flag. */
+    lineType?:    string;
   }>;
   onItemsChanged:  () => Promise<void> | void;
 }
@@ -2340,8 +2342,12 @@ export function PartsAndInvoiceTab({
                   // Flag a line with no price anywhere (List/Shop/Carrier all
                   // 0): ambiguous between "genuinely free" and "price not yet
                   // resolved". Non-blocking — a catch before invoicing, not a
-                  // gate (the CSR can still proceed).
+                  // gate (the CSR can still proceed). REPAIR lines are exempt:
+                  // their price is always rule-driven (flat-per-job — the 2nd/3rd
+                  // chip is $0 by design, never a forgotten price), so a $0 there
+                  // is intended, not a miss.
                   const noPrice =
+                    (item.lineType ?? '').toUpperCase() !== 'REPAIR' &&
                     item.listPrice === 0 &&
                     item.shopPrice === 0 &&
                     item.carrierPrice === 0;

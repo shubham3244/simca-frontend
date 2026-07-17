@@ -47,6 +47,21 @@ const zeroPart: Part = {
   nagsPartId: null,
 };
 
+// A 2nd/3rd repair chip under flat-per-job: $0 across the board, but that price
+// is rule-driven and intended — it must NOT trip the "No price" flag.
+const zeroRepairPart: Part = {
+  id: 'p3',
+  partNumber: 'WR-2',
+  description: 'Chip repair',
+  quantity: 1,
+  taxable: true,
+  listPrice: 0,
+  shopPrice: 0,
+  carrierPrice: 0,
+  nagsPartId: null,
+  lineType: 'REPAIR',
+};
+
 function renderTab(parts: Part[]) {
   return renderWithProviders(
     <PartsAndInvoiceTab
@@ -75,6 +90,13 @@ describe('Parts & Invoice tab — $0 line flag + price tooltips (FE)', () => {
 
   it('does not flag a normally-priced line', () => {
     renderTab([pricedPart]);
+    expect(
+      screen.queryByText(/no price.*confirm before invoicing/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it('does not flag a $0 REPAIR line (flat-per-job — $0 is rule-driven, not a miss)', () => {
+    renderTab([pricedPart, zeroRepairPart]);
     expect(
       screen.queryByText(/no price.*confirm before invoicing/i),
     ).not.toBeInTheDocument();
