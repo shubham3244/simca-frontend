@@ -23,11 +23,11 @@ const bcaaPreview = (over: Partial<Record<string, unknown>> = {}) => ({
     glass: 276, adhesive: 0, moulding: 0, hardware: 0, calibration: 0,
     labour: 0, repair: 0, credit: 0, materials: 276, labor: 0,
   },
-  preTaxAmount: 291, adminFee: 15, adminFeeKind: 'REPLACE',
+  preTaxAmount: 276, adminFee: 15, adminFeeKind: 'REPLACE',
   adminFeeTax: 0.75,
   tax: { components: [{ name: 'HST', rate: 13, base: 'PRE_TAX', amount: 35.88 }], total: 35.88 },
-  total: 327.63, deductible: 0, appliedDeductible: 0,
-  deductibleExceedsCost: false, totalDue: 327.63,
+  total: 296.13, deductible: 0, appliedDeductible: 0,
+  deductibleExceedsCost: false, totalDue: 296.13,
   ...over,
 });
 
@@ -37,9 +37,10 @@ describe('TotalsPanel — admin fee GST tax line', () => {
     renderWithProviders(<TotalsPanel claimIdOrRef="BC-1" refreshKey={0} />);
 
     expect(await screen.findByText(/admin fee tax/i)).toBeInTheDocument();
-    expect(screen.getByText('$0.75')).toBeInTheDocument();   // admin GST (5% of $15)
+    expect(screen.getByText('-$15.00')).toBeInTheDocument(); // shop admin fee DEDUCTED (WO view)
+    expect(screen.getByText('-$0.75')).toBeInTheDocument();  // admin GST DEDUCTED (5% of $15)
     expect(screen.getByText('$35.88')).toBeInTheDocument();  // province HST (13% of glass, admin excluded)
-    expect(screen.getByText('$327.63')).toBeInTheDocument(); // total = 291 + 35.88 + 0.75
+    expect(screen.getByText('$296.13')).toBeInTheDocument(); // WO total = 276 + 35.88 − 15 − 0.75
   });
 
   it('hides the admin-tax line when the backend omits adminFeeTax (version skew)', async () => {

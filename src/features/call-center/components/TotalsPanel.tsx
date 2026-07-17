@@ -166,15 +166,6 @@ export function TotalsPanel({ claimIdOrRef, refreshKey, action }: Props) {
           </span>
         )}
 
-        {adminFee > 0 && (
-          <span className="contents">
-            <dt className="font-semibold text-foreground">
-              Admin fee{adminFeeKind === 'REPAIR' ? ' (repair)' : ''}
-            </dt>
-            <dd className="text-right font-semibold text-foreground">{$(adminFee)}</dd>
-          </span>
-        )}
-
         <dt className="font-semibold text-foreground">Subtotal</dt>
         <dd className="text-right font-semibold text-foreground">{$(preTaxAmount)}</dd>
 
@@ -185,14 +176,23 @@ export function TotalsPanel({ claimIdOrRef, refreshKey, action }: Props) {
           </span>
         ))}
 
-        {/* Admin fee is taxed at the region's GST/HST only (exempt PST/QST) — a
-            separate line from the province tax above (mirrors the prod invoice's
-            "Shop Admin Fee Tax"). Region-dependent (HST in ON, GST elsewhere), so
-            the label stays generic. Absent on an older backend → hidden, total holds. */}
+        {/* Work Order / shop-payment view (Akash 2026-07-17): these totals are what
+            TAG pays the shop, so the shop admin fee AND its tax are DEDUCTED (TAG's
+            cut), shown as negative lines after the province tax. The admin fee tax
+            is the region's GST/HST only (exempt PST/QST). The carrier fee (added on
+            the insurer invoice) is a separate document, not shown here. */}
+        {adminFee > 0 && (
+          <span className="contents">
+            <dt className="text-muted-foreground">
+              Admin fee{adminFeeKind === 'REPAIR' ? ' (repair)' : ''}
+            </dt>
+            <dd className="text-right text-foreground">{$(-adminFee)}</dd>
+          </span>
+        )}
         {!!adminFeeTax && adminFeeTax > 0 && (
           <span className="contents">
             <dt className="text-muted-foreground">Admin fee tax</dt>
-            <dd className="text-right text-foreground">{$(adminFeeTax)}</dd>
+            <dd className="text-right text-foreground">{$(-adminFeeTax)}</dd>
           </span>
         )}
 
