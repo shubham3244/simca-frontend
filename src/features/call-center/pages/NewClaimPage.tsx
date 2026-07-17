@@ -622,7 +622,22 @@ export function NewClaimPage() {
       lastSavedRef.current = JSON.stringify(values);
       setAutoSaveState('saved');
       setAutoSavedAt(new Date());
-      if (!silent) toast.success(`Updated — ${claim.controlNo}`);
+      // Changing the carrier re-applies the pricing rule server-side (re-prices
+      // the added parts unless the Work Order is already sent). Surface it so the
+      // CSR knows the new rule took effect — even on an auto-save, which is
+      // otherwise silent — since a carrier switch changes the numbers.
+      if (current.carrier !== claim.carrier) {
+        const woSent = !!(claim.workOrder?.sentByEmail || claim.workOrder?.sentByFax || claim.workOrder?.sentAt);
+        if (woSent) {
+          toast.warning(`Carrier changed to ${claim.carrier} — prices weren't auto-updated (Work Order already sent). Review before invoicing.`);
+        } else if (current.parts.length > 0) {
+          toast.success(`Prices updated to ${claim.carrier}'s pricing rule.`);
+        } else {
+          toast.info(`${claim.carrier} pricing rule applied.`);
+        }
+      } else if (!silent) {
+        toast.success(`Updated — ${claim.controlNo}`);
+      }
       return;
     }
     // First save — create both records.
