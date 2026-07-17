@@ -73,4 +73,23 @@ describe('AddCustomPartModal — line-type routing', () => {
       lineType: 'HARDWARE',
     });
   });
+
+  it('sends lineType ADHESIVE with a kitSize so the backend rule-prices it', async () => {
+    open();
+    fireEvent.change(screen.getByPlaceholderText(/OEM-73111/i), {
+      target: { value: 'ADH-1' },
+    });
+    fireEvent.change(screen.getByLabelText(/line type/i), {
+      target: { value: 'ADHESIVE' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /add part/i }));
+
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(1));
+    expect(mockAdd.mock.calls[0][1]).toMatchObject({
+      partNumber: 'ADH-1',
+      lineType: 'ADHESIVE',
+      shopPrice: 0,
+      kitSize: 1, // default so kitFlatByHours resolves to the carrier's rate
+    });
+  });
 });
