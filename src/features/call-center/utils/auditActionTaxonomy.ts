@@ -64,6 +64,7 @@ export function categoryOf(action: string | null | undefined): AuditCategory {
     a.startsWith('claim.buy_back_')   ||
     a.startsWith('claim.rebate_')     ||
     a.startsWith('claim.part_')       ||
+    a === 'claim.parts_repriced'      ||  // carrier-change re-price
     a.startsWith('claim.labour_')
   ) return 'parts';
 
@@ -89,6 +90,7 @@ export function categoryOf(action: string | null | undefined): AuditCategory {
     a === 'claim.created'             ||
     a === 'claim.updated'             ||
     a === 'claim.status_changed'      ||
+    a === 'claim.carrier_changed_after_wo' || // carrier edited after WO sent
     a === 'claim.csr_audit_requested' ||
     a === 'claim.csr_audit_approved'  ||
     a === 'claim.deleted'             ||
