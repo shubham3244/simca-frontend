@@ -1,0 +1,130 @@
+import { apiClient } from '../../../api/apiClient';
+
+interface Envelope<T> {
+  data: T;
+  meta: { traceId: string; timestamp: string };
+}
+
+export type RuleScope = 'DEFAULT' | 'INSURER' | 'SHOP_GROUP' | 'SHOP_LOCATION';
+export type GroupKind = 'BELRON' | 'NOVUS' | 'ISP';
+
+export interface RuleRef {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface PricingRuleSummary {
+  id: string;
+  scope: RuleScope;
+  name: string;
+  version: number;
+  active: boolean;
+  country: string | null;
+  insurer: RuleRef | null;
+  group: RuleRef | null;
+  shop: RuleRef | null;
+  updatedAt: string;
+}
+
+export interface PricingRuleDetail extends PricingRuleSummary {
+  /** Parsed RuleConfigJson body — glass discounts, labour, kits, calibration,
+   *  repair, moulding/hardware, admin fees, tax. Shape is intentionally open
+   *  (partial overrides for non-DEFAULT scopes). */
+  config: Record<string, unknown>;
+}
+
+export interface GroupSummary {
+  id: string;
+  code: string;
+  name: string;
+  kind: GroupKind;
+  country: string | null;
+  active: boolean;
+  shopCount: number;
+  ruleCount: number;
+  createdAt: string;
+}
+
+export interface RuleMeta {
+  insurers: RuleRef[];
+  groups: Array<RuleRef & { kind: GroupKind }>;
+  shops: RuleRef[];
+}
+
+export interface ListRulesParams {
+  scope?: RuleScope;
+  insurerId?: string;
+  groupId?: string;
+  shopId?: string;
+}
+
+export interface CreatePricingRuleInput {
+  scope: RuleScope;
+  insurerId?: string;
+  groupId?: string;
+  shopId?: string;
+  country?: string;
+  name: string;
+  config: Record<string, unknown>;
+}
+
+export interface UpdatePricingRuleInput {
+  name?: string;
+  active?: boolean;
+  country?: string;
+  config?: Record<string, unknown>;
+}
+
+function qs(params: ListRulesParams): string {
+  const sp = new URLSearchParams();
+  if (params.scope) sp.set('scope', params.scope);
+  if (params.insurerId) sp.set('insurerId', params.insurerId);
+  if (params.groupId) sp.set('groupId', params.groupId);
+  if (params.shopId) sp.set('shopId', params.shopId);
+  const s = sp.toString();
+  return s ? `?${s}` : '';
+}
+
+/**
+ * Admin price-rule + shop-group API. Backs the Admin › Price Rules surface.
+ * Every route is ADMIN-gated on the backend (403 for non-admins), and the route
+ * itself is guarded to ADMIN in the router, so a non-admin never reaches here.
+ */
+export const pricingRulesApi = {
+  async listRules(params: ListRulesParams = {}): Promise<PricingRuleSummary[]> {
+    const env = await apiClient.get<Envelope<{ items: PricingRuleSummary[] }>>(
+      `/pricing-rules${qs(params)}`,
+    );
+    return env.data.items;
+  },
+
+  async getRule(id: string): Promise<PricingRuleDetail> {
+    const env = await apiClient.get<Envelope<PricingRuleDetail>>(`/pricing-rules/${id}`);
+    return env.data;
+  },
+
+  async meta(): Promise<RuleMeta> {
+    const env = await apiClient.get<Envelope<RuleMeta>>('/pricing-rules/meta');
+    return env.data;
+  },
+
+  async createRule(input: CreatePricingRuleInput): Promise<PricingRuleDetail> {
+    const env = await apiClient.post<Envelope<PricingRuleDetail>>('/pricing-rules', input);
+    return env.data;
+  },
+
+  async updateRule(id: string, input: UpdatePricingRuleInput): Promise<PricingRuleDetail> {
+    const env = await apiClient.patch<Envelope<PricingRuleDetail>>(`/pricing-rules/${id}`, input);
+    return env.data;
+  },
+
+  async deleteRule(id: string): Promise<void> {
+    await apiClient.delete<void>(`/pricing-rules/${id}`);
+  },
+
+  async listGroups(): Promise<GroupSummary[]> {
+    const env = await apiClient.get<Envelope<{ items: GroupSummary[] }>>('/groups');
+    return env.data.items;
+  },
+};

@@ -85,6 +85,16 @@ const BatchedInvoicesPage = lazy(() =>
     default: m.BatchedInvoicesPage,
   })),
 );
+const PricingRulesListPage = lazy(() =>
+  import('../features/admin/pages/PricingRulesListPage').then((m) => ({
+    default: m.PricingRulesListPage,
+  })),
+);
+const PricingRuleEditorPage = lazy(() =>
+  import('../features/admin/pages/PricingRuleEditorPage').then((m) => ({
+    default: m.PricingRuleEditorPage,
+  })),
+);
 const BatchDetailPage = lazy(() =>
   import('../features/call-center/pages/BatchDetailPage').then((m) => ({
     default: m.BatchDetailPage,
@@ -286,6 +296,11 @@ export const router = createBrowserRouter([
                 children: [
                   { path: 'batched-invoices', element: lazyEl(BatchedInvoicesPage) },
                   { path: 'batched-invoices/:batchNo', element: lazyEl(BatchDetailPage) },
+                  // Price-rule admin — the /pricing-rules + /groups endpoints are
+                  // ADMIN-gated, so this whole tree sits inside the ADMIN guard.
+                  { path: 'admin/pricing-rules', element: lazyEl(PricingRulesListPage) },
+                  { path: 'admin/pricing-rules/new', element: lazyEl(PricingRuleEditorPage) },
+                  { path: 'admin/pricing-rules/:id', element: lazyEl(PricingRuleEditorPage) },
                 ],
               },
               {
