@@ -55,6 +55,33 @@ export interface GroupSummary {
   createdAt: string;
 }
 
+/** A shop as a group member / assignable option. */
+export interface ShopRef {
+  id: string;
+  code: string;
+  name: string;
+  groupId: string | null;
+}
+
+export interface GroupDetail extends GroupSummary {
+  shops: Array<{ id: string; code: string; name: string }>;
+}
+
+export interface CreateGroupInput {
+  code: string;
+  name: string;
+  kind: GroupKind;
+  country?: string;
+}
+
+export interface UpdateGroupInput {
+  code?: string;
+  name?: string;
+  kind?: GroupKind;
+  country?: string;
+  active?: boolean;
+}
+
 export interface RuleMeta {
   insurers: RuleRef[];
   groups: Array<RuleRef & { kind: GroupKind }>;
@@ -139,5 +166,35 @@ export const pricingRulesApi = {
   async listGroups(): Promise<GroupSummary[]> {
     const env = await apiClient.get<Envelope<{ items: GroupSummary[] }>>('/groups');
     return env.data.items;
+  },
+
+  async getGroup(id: string): Promise<GroupDetail> {
+    const env = await apiClient.get<Envelope<GroupDetail>>(`/groups/${id}`);
+    return env.data;
+  },
+
+  async createGroup(input: CreateGroupInput): Promise<GroupSummary> {
+    const env = await apiClient.post<Envelope<GroupSummary>>('/groups', input);
+    return env.data;
+  },
+
+  async updateGroup(id: string, input: UpdateGroupInput): Promise<GroupSummary> {
+    const env = await apiClient.patch<Envelope<GroupSummary>>(`/groups/${id}`, input);
+    return env.data;
+  },
+
+  async deleteGroup(id: string): Promise<void> {
+    await apiClient.delete<void>(`/groups/${id}`);
+  },
+
+  /** Every shop with its current group — the assignable set for the picker. */
+  async listAllShops(): Promise<ShopRef[]> {
+    const env = await apiClient.get<Envelope<{ items: ShopRef[] }>>('/groups/shops');
+    return env.data.items;
+  },
+
+  async setGroupShops(id: string, shopIds: string[]): Promise<GroupDetail> {
+    const env = await apiClient.put<Envelope<GroupDetail>>(`/groups/${id}/shops`, { shopIds });
+    return env.data;
   },
 };

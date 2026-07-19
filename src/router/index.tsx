@@ -95,6 +95,16 @@ const PricingRuleEditorPage = lazy(() =>
     default: m.PricingRuleEditorPage,
   })),
 );
+const GroupsListPage = lazy(() =>
+  import('../features/admin/pages/GroupsListPage').then((m) => ({
+    default: m.GroupsListPage,
+  })),
+);
+const GroupEditorPage = lazy(() =>
+  import('../features/admin/pages/GroupEditorPage').then((m) => ({
+    default: m.GroupEditorPage,
+  })),
+);
 const BatchDetailPage = lazy(() =>
   import('../features/call-center/pages/BatchDetailPage').then((m) => ({
     default: m.BatchDetailPage,
@@ -301,6 +311,9 @@ export const router = createBrowserRouter([
                   { path: 'admin/pricing-rules', element: lazyEl(PricingRulesListPage) },
                   { path: 'admin/pricing-rules/new', element: lazyEl(PricingRuleEditorPage) },
                   { path: 'admin/pricing-rules/:id', element: lazyEl(PricingRuleEditorPage) },
+                  { path: 'admin/groups', element: lazyEl(GroupsListPage) },
+                  { path: 'admin/groups/new', element: lazyEl(GroupEditorPage) },
+                  { path: 'admin/groups/:id', element: lazyEl(GroupEditorPage) },
                 ],
               },
               {
