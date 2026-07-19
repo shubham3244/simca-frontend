@@ -98,7 +98,8 @@ export function GroupEditorPage() {
         country: country.trim() || undefined,
       };
       const groupId = isEdit && id
-        ? (await pricingRulesApi.updateGroup(id, { ...body, active })).id
+        ? // '' → null clears the country on update ('' would be dropped as undefined)
+          (await pricingRulesApi.updateGroup(id, { ...body, active, country: country.trim() || null })).id
         : (await pricingRulesApi.createGroup(body)).id;
       await pricingRulesApi.setGroupShops(groupId, [...selected]);
       navigate('/call-center/admin/groups');

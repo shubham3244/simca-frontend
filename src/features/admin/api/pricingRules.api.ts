@@ -78,7 +78,8 @@ export interface UpdateGroupInput {
   code?: string;
   name?: string;
   kind?: GroupKind;
-  country?: string;
+  /** A country code, or null to clear it. */
+  country?: string | null;
   active?: boolean;
 }
 
@@ -110,7 +111,8 @@ export interface CreatePricingRuleInput {
 export interface UpdatePricingRuleInput {
   name?: string;
   active?: boolean;
-  country?: string;
+  /** A country code, or null to clear it. */
+  country?: string | null;
   /** A rule id to inherit from, or null to detach (make it a root rule). */
   parentId?: string | null;
   config?: Record<string, unknown>;

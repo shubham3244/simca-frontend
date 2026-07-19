@@ -116,6 +116,14 @@ export function PricingRuleEditorPage() {
       setError('Set at least one field — an empty rule overrides nothing.');
       return;
     }
+    // Scope-key requirements (mirrors the backend) — the native `required` on the
+    // selects isn't enforced without a form submit, so check here and fail with an
+    // inline message instead of a server round-trip. Scope/keys are locked on edit.
+    if (!isEdit) {
+      if (scope === 'INSURER' && !insurerId) { setError('Select an insurer for an insurer-scoped rule.'); return; }
+      if (scope === 'SHOP_GROUP' && !groupId) { setError('Select a shop group.'); return; }
+      if (scope === 'SHOP_LOCATION' && !shopId) { setError('Select a shop.'); return; }
+    }
 
     setSaving(true);
     try {
@@ -123,7 +131,7 @@ export function PricingRuleEditorPage() {
         const patch: UpdatePricingRuleInput = {
           name: name.trim(),
           active,
-          country: country.trim() || undefined,
+          country: country.trim() || null, // '' → null clears the country
           parentId: parentId || null, // '' → null detaches (root rule)
           config,
         };

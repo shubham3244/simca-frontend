@@ -1,5 +1,13 @@
+import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { RuleConfigForm } from './RuleConfigForm';
+
+/** Stateful wrapper so re-renders happen on each keystroke (as in the real page). */
+function Harness() {
+  const [cfg, setCfg] = useState<Record<string, unknown>>({});
+  return <RuleConfigForm value={cfg} onChange={setCfg} />;
+}
 
 /**
  * The form's contract with the partial-override model: a filled field writes a
@@ -34,6 +42,16 @@ describe('RuleConfigForm', () => {
     render(<RuleConfigForm value={{ taxBreakdown: tax }} onChange={onChange} />);
     fireEvent.change(screen.getByLabelText('OEM'), { target: { value: '5' } });
     expect(onChange).toHaveBeenCalledWith({ taxBreakdown: tax, glassDiscountPct: { oem: 5 } });
+  });
+
+  it('keeps focus while typing a multi-digit value (fields are not remounted each render)', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const oem = screen.getByLabelText('OEM');
+    // If NumField were re-created every render, the input would remount after the
+    // first digit and drop focus — so '5' would never reach it and value stays 8.
+    await user.type(oem, '85');
+    expect(oem).toHaveValue(85);
   });
 
   it('exposes the carrier fee that GlassBooking lacks', () => {
