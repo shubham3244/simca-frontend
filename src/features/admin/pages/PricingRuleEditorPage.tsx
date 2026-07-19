@@ -44,6 +44,7 @@ export function PricingRuleEditorPage() {
   const [insurerId, setInsurerId] = useState('');
   const [groupId, setGroupId] = useState('');
   const [shopId, setShopId] = useState('');
+  const [parentId, setParentId] = useState('');
   const [name, setName] = useState('');
   const [country, setCountry] = useState('');
   const [active, setActive] = useState(true);
@@ -67,6 +68,7 @@ export function PricingRuleEditorPage() {
         setInsurerId(rule.insurer?.id ?? '');
         setGroupId(rule.group?.id ?? '');
         setShopId(rule.shop?.id ?? '');
+        setParentId(rule.parentId ?? '');
         setName(rule.name);
         setCountry(rule.country ?? '');
         setActive(rule.active);
@@ -122,6 +124,7 @@ export function PricingRuleEditorPage() {
           name: name.trim(),
           active,
           country: country.trim() || undefined,
+          parentId: parentId || null, // '' → null detaches (root rule)
           config,
         };
         await pricingRulesApi.updateRule(id, patch);
@@ -131,6 +134,7 @@ export function PricingRuleEditorPage() {
           insurerId: showInsurer && insurerId ? insurerId : undefined,
           groupId: showGroup && groupId ? groupId : undefined,
           shopId: showShop && shopId ? shopId : undefined,
+          parentId: parentId || undefined,
           country: country.trim() || undefined,
           name: name.trim(),
           config,
@@ -252,6 +256,24 @@ export function PricingRuleEditorPage() {
               ))}
             </Select>
           )}
+        </div>
+
+        <div>
+          <Select
+            label="Parent rule (inherits from)"
+            value={parentId}
+            onChange={(e) => setParentId(e.target.value)}
+            helperText="Optional — a child rule inherits the parent's values and overrides only the fields you set below."
+          >
+            <option value="">None — this is a base rule</option>
+            {meta?.rules
+              .filter((r) => r.id !== id)
+              .map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name} ({r.scope})
+                </option>
+              ))}
+          </Select>
         </div>
       </section>
 

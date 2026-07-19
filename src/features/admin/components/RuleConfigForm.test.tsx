@@ -51,4 +51,15 @@ describe('RuleConfigForm', () => {
     });
     expect(onChange).toHaveBeenCalledWith({ moulding: { mode: 'PERCENT_OFF_LIST', percentOff: 0 } });
   });
+
+  it('prices gel pad as its own field, separate from rain sensor', () => {
+    const onChange = vi.fn();
+    render(<RuleConfigForm value={{ rainSensor: { mode: 'FLAT', amount: 44 } }} onChange={onChange} />);
+    fireEvent.change(screen.getByLabelText('Gel pad'), { target: { value: 'FLAT' } });
+    // rainSensor untouched; gelPad added as a distinct key
+    expect(onChange).toHaveBeenCalledWith({
+      rainSensor: { mode: 'FLAT', amount: 44 },
+      gelPad: { mode: 'FLAT', amount: 0 },
+    });
+  });
 });

@@ -14,6 +14,13 @@ export interface RuleRef {
   name: string;
 }
 
+/** A rule referenced as a parent — rules have name + scope, no code. */
+export interface ParentRef {
+  id: string;
+  name: string;
+  scope: RuleScope;
+}
+
 export interface PricingRuleSummary {
   id: string;
   scope: RuleScope;
@@ -24,6 +31,8 @@ export interface PricingRuleSummary {
   insurer: RuleRef | null;
   group: RuleRef | null;
   shop: RuleRef | null;
+  parentId: string | null;
+  parent: ParentRef | null;
   updatedAt: string;
 }
 
@@ -50,6 +59,7 @@ export interface RuleMeta {
   insurers: RuleRef[];
   groups: Array<RuleRef & { kind: GroupKind }>;
   shops: RuleRef[];
+  rules: Array<{ id: string; name: string; scope: RuleScope }>;
 }
 
 export interface ListRulesParams {
@@ -64,6 +74,7 @@ export interface CreatePricingRuleInput {
   insurerId?: string;
   groupId?: string;
   shopId?: string;
+  parentId?: string;
   country?: string;
   name: string;
   config: Record<string, unknown>;
@@ -73,6 +84,8 @@ export interface UpdatePricingRuleInput {
   name?: string;
   active?: boolean;
   country?: string;
+  /** A rule id to inherit from, or null to detach (make it a root rule). */
+  parentId?: string | null;
   config?: Record<string, unknown>;
 }
 

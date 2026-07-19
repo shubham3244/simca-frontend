@@ -219,11 +219,14 @@ export function RuleConfigForm({ value, onChange }: Props) {
         </Grid>
       </Section>
 
-      <Section title="Moulding, hardware & rain sensor">
+      <Section title="Accessories (moulding, hardware, sensors)">
         <div className="space-y-4">
           <MoneyField label="Moulding pricing" path="moulding" />
           <MoneyField label="Hardware pricing" path="hardware" />
-          <MoneyField label="Rain sensor / gel pad" path="rainSensor" />
+          <MoneyField label="Clip / clip kit" path="clip" />
+          <MoneyField label="Rain sensor" path="rainSensor" />
+          <MoneyField label="Gel pad" path="gelPad" />
+          <MoneyField label="Rain pad" path="rainPad" />
         </div>
       </Section>
 

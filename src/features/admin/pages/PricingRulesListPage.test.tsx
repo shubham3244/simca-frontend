@@ -13,6 +13,7 @@ const listGroups = pricingRulesApi.listGroups as ReturnType<typeof vi.fn>;
 const rule = (over: Partial<PricingRuleSummary>): PricingRuleSummary => ({
   id: 'r1', scope: 'INSURER', name: 'BCAA default', version: 1, active: true,
   country: 'CA', insurer: { id: 'i1', code: 'BCAA', name: 'BCAA' }, group: null, shop: null,
+  parentId: null, parent: null,
   updatedAt: '2026-07-01T00:00:00.000Z', ...over,
 });
 
