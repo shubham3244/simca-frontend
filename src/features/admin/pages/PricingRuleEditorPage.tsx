@@ -4,6 +4,7 @@ import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { Checkbox } from '../../../components/ui/Checkbox';
+import { RuleConfigForm } from '../components/RuleConfigForm';
 import {
   pricingRulesApi,
   type CreatePricingRuleInput,
@@ -19,10 +20,6 @@ const SCOPES: Array<{ value: RuleScope; label: string; hint: string }> = [
   { value: 'SHOP_GROUP', label: 'Shop group', hint: 'Overrides for a Belron/Novus group (optionally per carrier).' },
   { value: 'SHOP_LOCATION', label: 'Shop location', hint: 'Overrides for one shop (optionally per carrier).' },
 ];
-
-const CREATE_TEMPLATE = `{
-  "glassDiscountPct": { "foreignWindshield": 0 }
-}`;
 
 /**
  * Create / edit a pricing rule. Identity (scope + insurer/group/shop keys) is
@@ -50,7 +47,8 @@ export function PricingRuleEditorPage() {
   const [name, setName] = useState('');
   const [country, setCountry] = useState('');
   const [active, setActive] = useState(true);
-  const [configText, setConfigText] = useState(CREATE_TEMPLATE);
+  const [config, setConfig] = useState<Record<string, unknown>>({});
+  const [showRaw, setShowRaw] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -72,7 +70,7 @@ export function PricingRuleEditorPage() {
         setName(rule.name);
         setCountry(rule.country ?? '');
         setActive(rule.active);
-        setConfigText(JSON.stringify(rule.config, null, 2));
+        setConfig(rule.config);
       }
     };
 
@@ -108,20 +106,12 @@ export function PricingRuleEditorPage() {
   async function onSave() {
     setError(null);
 
-    let config: Record<string, unknown>;
-    try {
-      const parsed: unknown = JSON.parse(configText);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error('not an object');
-      }
-      config = parsed as Record<string, unknown>;
-    } catch {
-      setError('Config is not valid JSON — fix it before saving.');
-      return;
-    }
-
     if (!name.trim()) {
       setError('Give the rule a name.');
+      return;
+    }
+    if (Object.keys(config).length === 0) {
+      setError('Set at least one field — an empty rule overrides nothing.');
       return;
     }
 
@@ -282,29 +272,31 @@ export function PricingRuleEditorPage() {
         <Checkbox label="Active" checked={active} onChange={(e) => setActive(e.target.checked)} />
       </section>
 
-      <section className="space-y-3 rounded-lg border border-border bg-card p-5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-            Config
-          </h2>
-          <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-700">
-            Field-by-field editor coming
-          </span>
-        </div>
+      <div className="space-y-3">
         <p className="text-xs text-muted-foreground">
-          Glass discounts, labour, adhesive kits, calibration, chip/crack, moulding, hardware and
-          admin fees. A form matching the GlassBooking price-rule screen replaces this JSON next; for
-          now, edit the config directly. A <span className="font-medium">Default</span> rule holds a
-          complete config; the other scopes hold only the fields they override.
+          Set the price fields below (mirrors the GlassBooking price-rule screen). A{' '}
+          <span className="font-medium">Default</span> rule holds a complete config; the other scopes
+          hold <span className="font-medium">only the fields they override</span> — leave a field
+          blank to inherit it from the parent rule.
         </p>
-        <textarea
-          value={configText}
-          onChange={(e) => setConfigText(e.target.value)}
-          spellCheck={false}
-          rows={14}
-          className="w-full rounded-md border border-border bg-background px-3 py-2 font-mono text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-        />
-      </section>
+
+        <RuleConfigForm value={config} onChange={setConfig} />
+
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowRaw((v) => !v)}
+            className="text-xs text-muted-foreground hover:text-foreground"
+          >
+            {showRaw ? '▾ Hide raw JSON' : '▸ Show raw JSON'}
+          </button>
+          {showRaw && (
+            <pre className="mt-2 max-h-64 overflow-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-[11px] text-foreground">
+              {JSON.stringify(config, null, 2)}
+            </pre>
+          )}
+        </div>
+      </div>
 
       <div className="flex items-center justify-between">
         <div>
