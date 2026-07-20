@@ -5,7 +5,8 @@ interface Envelope<T> {
   meta: { traceId: string; timestamp: string };
 }
 
-export type RuleScope = 'DEFAULT' | 'INSURER' | 'SHOP_GROUP' | 'SHOP_LOCATION';
+// DEFAULT was removed 2026-07-20 — an INSURER rule is the top of the hierarchy now.
+export type RuleScope = 'INSURER' | 'SHOP_GROUP' | 'SHOP_LOCATION';
 export type GroupKind = 'BELRON' | 'NOVUS' | 'ISP' | 'OTHER';
 
 export interface RuleRef {

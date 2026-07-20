@@ -120,7 +120,6 @@ export function PricingRuleEditorPage() {
   function onScopeChange(next: RuleScope) {
     setScope(next);
     // Clear keys that no longer apply so we never post a stale insurer/group/shop.
-    if (next === 'DEFAULT') { setInsurerId(''); setGroupId(''); setShopId(''); }
     if (next === 'INSURER') { setGroupId(''); setShopId(''); }
     if (next === 'SHOP_GROUP') { setShopId(''); }
     if (next === 'SHOP_LOCATION') { setGroupId(''); }

@@ -15,7 +15,6 @@ import type { ApiErrorResponse } from '../../../types/api.types';
 type ScopeFilter = 'ALL' | RuleScope;
 
 const SCOPE_LABEL: Record<RuleScope, string> = {
-  DEFAULT: 'Default',
   INSURER: 'Insurer',
   SHOP_GROUP: 'Shop group',
   SHOP_LOCATION: 'Shop location',
@@ -27,7 +26,7 @@ function appliesTo(r: PricingRuleSummary): string {
   if (r.insurer) parts.push(r.insurer.code);
   if (r.group) parts.push(`group:${r.group.code}`);
   if (r.shop) parts.push(`shop:${r.shop.code}`);
-  return parts.length ? parts.join(' · ') : 'All (baseline)';
+  return parts.length ? parts.join(' · ') : '—';
 }
 
 export function PricingRulesListPage() {
@@ -72,7 +71,7 @@ export function PricingRulesListPage() {
         <div>
           <h1 className="text-xl font-semibold text-foreground">Price Rules</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            The pricing hierarchy — a baseline plus insurer, shop-group and shop-location
+            The pricing hierarchy — insurer base rules, with shop-group and shop-location
             overrides. The most specific rule wins when a claim is priced.
           </p>
         </div>
@@ -108,7 +107,6 @@ export function PricingRulesListPage() {
           onChange={(e) => setScope(e.target.value as ScopeFilter)}
         >
           <option value="ALL">All scopes</option>
-          <option value="DEFAULT">Default (baseline)</option>
           <option value="INSURER">Insurer</option>
           <option value="SHOP_GROUP">Shop group</option>
           <option value="SHOP_LOCATION">Shop location</option>
