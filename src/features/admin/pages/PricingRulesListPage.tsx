@@ -8,6 +8,7 @@ import {
   type PricingRuleSummary,
   type RuleScope,
 } from '../api/pricingRules.api';
+import { PencilIcon } from '../components/icons';
 import type { ApiErrorResponse } from '../../../types/api.types';
 
 type ScopeFilter = 'ALL' | RuleScope;
@@ -127,12 +128,13 @@ export function PricingRulesListPage() {
                 <th className="px-4 py-3 font-medium">Ver</th>
                 <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium">Updated</th>
+                <th className="px-4 py-3 font-medium text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
                     No pricing rules{scope !== 'ALL' ? ' for this scope' : ''}.
                   </td>
                 </tr>
@@ -164,6 +166,16 @@ export function PricingRulesListPage() {
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">
                     {new Date(r.updatedAt).toLocaleDateString()}
+                  </td>
+                  <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<PencilIcon />}
+                      onClick={() => navigate(`/call-center/admin/pricing-rules/${r.id}`)}
+                    >
+                      Edit
+                    </Button>
                   </td>
                 </tr>
               ))}

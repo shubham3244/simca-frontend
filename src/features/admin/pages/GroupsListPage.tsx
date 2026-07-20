@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '../../../components/ui/Button';
 import { pricingRulesApi, type GroupSummary } from '../api/pricingRules.api';
+import { PencilIcon } from '../components/icons';
 import type { ApiErrorResponse } from '../../../types/api.types';
 
 export function GroupsListPage() {
@@ -52,12 +53,13 @@ export function GroupsListPage() {
                 <th className="px-4 py-3 font-medium">Shops</th>
                 <th className="px-4 py-3 font-medium">Rules</th>
                 <th className="px-4 py-3 font-medium">Status</th>
+                <th className="px-4 py-3 font-medium text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {groups.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
                     No groups yet.
                   </td>
                 </tr>
@@ -85,6 +87,16 @@ export function GroupsListPage() {
                     >
                       {g.active ? 'Active' : 'Inactive'}
                     </span>
+                  </td>
+                  <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<PencilIcon />}
+                      onClick={() => navigate(`/call-center/admin/groups/${g.id}`)}
+                    >
+                      Edit
+                    </Button>
                   </td>
                 </tr>
               ))}

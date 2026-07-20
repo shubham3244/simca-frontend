@@ -45,6 +45,13 @@ describe('PricingRulesListPage', () => {
     expect(screen.getByText(/group:BELRON/)).toBeInTheDocument();
   });
 
+  it('shows a visible Edit action on every row (discoverable affordance)', async () => {
+    listRules.mockResolvedValue([rule({}), rule({ id: 'r2', name: 'Second' })]);
+    renderWithProviders(<PricingRulesListPage />);
+    await waitFor(() => expect(screen.getByText('BCAA default')).toBeInTheDocument());
+    expect(screen.getAllByRole('button', { name: /edit/i })).toHaveLength(2);
+  });
+
   it('filters the table by scope', async () => {
     listRules.mockResolvedValue([
       rule({ id: 'r1', scope: 'INSURER', name: 'BCAA default' }),
