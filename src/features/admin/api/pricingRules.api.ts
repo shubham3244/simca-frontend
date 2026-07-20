@@ -6,7 +6,7 @@ interface Envelope<T> {
 }
 
 export type RuleScope = 'DEFAULT' | 'INSURER' | 'SHOP_GROUP' | 'SHOP_LOCATION';
-export type GroupKind = 'BELRON' | 'NOVUS' | 'ISP';
+export type GroupKind = 'BELRON' | 'NOVUS' | 'ISP' | 'OTHER';
 
 export interface RuleRef {
   id: string;

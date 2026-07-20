@@ -12,7 +12,13 @@ import {
 } from '../api/pricingRules.api';
 import type { ApiErrorResponse } from '../../../types/api.types';
 
-const KINDS: GroupKind[] = ['BELRON', 'NOVUS', 'ISP'];
+const KINDS: GroupKind[] = ['BELRON', 'NOVUS', 'ISP', 'OTHER'];
+const KIND_LABEL: Record<GroupKind, string> = {
+  BELRON: 'BELRON',
+  NOVUS: 'NOVUS',
+  ISP: 'ISP (independent)',
+  OTHER: 'Other (custom set)',
+};
 
 /** Suggest a code from the name: UPPER, non-alphanumerics → dashes, trimmed. */
 function deriveCode(name: string): string {
@@ -185,7 +191,7 @@ export function GroupEditorPage() {
           >
             {KINDS.map((k) => (
               <option key={k} value={k}>
-                {k === 'ISP' ? 'ISP (independent)' : k}
+                {KIND_LABEL[k]}
               </option>
             ))}
           </Select>
