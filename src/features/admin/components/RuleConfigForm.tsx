@@ -27,7 +27,24 @@ type Cfg = Record<string, unknown>;
 interface Props {
   value: Cfg;
   onChange: (next: Cfg) => void;
+  /** The parent/base rule's resolved values. When set, an unset field shows the
+   *  inherited value (not the word "inherited") and a field this rule overrides
+   *  is highlighted — so "coloured = changed here, grey = inherited". */
+  inherited?: Cfg;
 }
+
+/** Format a MoneySpec for display, e.g. "$50" / "10% off" / "10% of". */
+function moneyStr(m: unknown): string | null {
+  const o = m && typeof m === 'object' ? (m as Record<string, unknown>) : undefined;
+  if (!o) return null;
+  if (o.mode === 'FLAT') return `$${o.amount}`;
+  if (o.mode === 'PERCENT_OFF_LIST') return `${o.percentOff}% off`;
+  if (o.mode === 'PERCENT_OF_LIST') return `${o.percentOf}% of`;
+  return null;
+}
+
+// Highlight applied to a field this rule overrides (vs inherits).
+const OVERRIDE_CLS = 'border-primary text-primary font-semibold';
 
 // ── immutable slash-path get/set ──────────────────────────────────────────────
 function getPath(cfg: Cfg, path: string): unknown {
@@ -74,27 +91,34 @@ interface FieldProps {
   path: string;
   hint?: string;
   value: Cfg;
+  inherited?: Cfg;
   onChange: (c: Cfg) => void;
 }
 
-function NumField({ label, path, hint, value, onChange }: FieldProps) {
+function NumField({ label, path, hint, value, inherited, onChange }: FieldProps) {
   const v = getPath(value, path);
+  const overridden = typeof v === 'number';
+  const inh = inherited ? getPath(inherited, path) : undefined;
+  // Unset field shows the parent's actual value as the placeholder (not "inherited").
+  const placeholder = typeof inh === 'number' ? String(inh) : 'inherited';
   return (
     <Input
       label={label}
       type="number"
       step="any"
-      value={typeof v === 'number' ? String(v) : ''}
+      value={overridden ? String(v) : ''}
       helperText={hint}
-      placeholder="inherited"
+      placeholder={placeholder}
+      className={overridden ? OVERRIDE_CLS : undefined}
       onChange={(e) => onChange(setPath(value, path, numOrUndef(e.target.value)))}
     />
   );
 }
 
 // MoneySpec — { mode:'FLAT'|'PERCENT_OFF_LIST'|'PERCENT_OF_LIST', amount|percentOff|percentOf }
-function MoneyField({ label, path, value, onChange }: Omit<FieldProps, 'hint'>) {
+function MoneyField({ label, path, value, inherited, onChange }: Omit<FieldProps, 'hint'>) {
   const spec = getPath(value, path) as Record<string, unknown> | undefined;
+  const overridden = !!spec;
   const mode = (spec?.mode as string) ?? '';
   const amount =
     mode === 'FLAT'
@@ -104,6 +128,7 @@ function MoneyField({ label, path, value, onChange }: Omit<FieldProps, 'hint'>) 
         : mode === 'PERCENT_OF_LIST'
           ? spec?.percentOf
           : undefined;
+  const inhLabel = inherited ? moneyStr(getPath(inherited, path)) : null;
 
   const write = (nextMode: string, nextAmount: string) => {
     if (nextMode === '') return onChange(setPath(value, path, undefined));
@@ -118,9 +143,10 @@ function MoneyField({ label, path, value, onChange }: Omit<FieldProps, 'hint'>) 
       <Select
         label={label}
         value={mode}
+        className={overridden ? OVERRIDE_CLS : undefined}
         onChange={(e) => write(e.target.value, amount != null ? String(amount) : '')}
       >
-        <option value="">Inherited</option>
+        <option value="">{inhLabel ? `Inherited (${inhLabel})` : 'Inherited'}</option>
         <option value="FLAT">$ flat</option>
         <option value="PERCENT_OFF_LIST">% off list</option>
         <option value="PERCENT_OF_LIST">% of list</option>
@@ -131,14 +157,17 @@ function MoneyField({ label, path, value, onChange }: Omit<FieldProps, 'hint'>) 
         step="any"
         disabled={mode === ''}
         value={amount != null ? String(amount) : ''}
+        className={overridden ? OVERRIDE_CLS : undefined}
         onChange={(e) => write(mode || 'FLAT', e.target.value)}
       />
     </div>
   );
 }
 
-export function RuleConfigForm({ value, onChange }: Props) {
+export function RuleConfigForm({ value, onChange, inherited }: Props) {
   const labourType = (getPath(value, 'labourType') as string) ?? '';
+  const labourTypeOverridden = typeof getPath(value, 'labourType') === 'string';
+  const inhLabourType = inherited ? getPath(inherited, 'labourType') : undefined;
   const taxableRaw = getPath(value, 'adminFees/taxable');
   const taxable = taxableRaw === true ? 'yes' : taxableRaw === false ? 'no' : '';
   const mmg = getPath(value, 'minMarginGlass') as Record<string, unknown> | undefined;
@@ -148,14 +177,21 @@ export function RuleConfigForm({ value, onChange }: Props) {
 
   // shorthand so the JSX below stays readable
   const N = (label: string, path: string, hint?: string) => (
-    <NumField label={label} path={path} hint={hint} value={value} onChange={onChange} />
+    <NumField label={label} path={path} hint={hint} value={value} inherited={inherited} onChange={onChange} />
   );
   const M = (label: string, path: string) => (
-    <MoneyField label={label} path={path} value={value} onChange={onChange} />
+    <MoneyField label={label} path={path} value={value} inherited={inherited} onChange={onChange} />
   );
 
   return (
     <div className="space-y-6">
+      {inherited && (
+        <p className="rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          Fields show the <span className="font-medium">parent rule's values</span>.{' '}
+          <span className="font-semibold text-primary">Coloured</span> fields are overridden by this
+          rule; the rest are inherited — clear a field to go back to the parent's value.
+        </p>
+      )}
       <Section title="Glass discount (% off NAGS list)">
         <Grid>
           {N('Domestic Windshield', 'glassDiscountPct/domesticWindshield')}
@@ -171,9 +207,10 @@ export function RuleConfigForm({ value, onChange }: Props) {
           <Select
             label="Labour type"
             value={labourType}
+            className={labourTypeOverridden ? OVERRIDE_CLS : undefined}
             onChange={(e) => onChange(setPath(value, 'labourType', e.target.value || undefined))}
           >
-            <option value="">Inherited</option>
+            <option value="">{inhLabourType ? `Inherited (${inhLabourType})` : 'Inherited'}</option>
             <option value="FLAT">Flat</option>
             <option value="MULTIPLIER">Multiplier</option>
           </Select>

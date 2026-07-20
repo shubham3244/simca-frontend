@@ -54,6 +54,31 @@ describe('RuleConfigForm', () => {
     expect(oem).toHaveValue(85);
   });
 
+  it('shows the parent value as the placeholder for un-overridden fields, and marks overrides', () => {
+    const onChange = vi.fn();
+    render(
+      <RuleConfigForm
+        value={{ glassDiscountPct: { oem: 20 } }}
+        inherited={{ glassDiscountPct: { oem: 8, foreignWindshield: 5 } }}
+        onChange={onChange}
+      />,
+    );
+    // overridden field: shows its own value + the override highlight class
+    const oem = screen.getByLabelText('OEM');
+    expect(oem).toHaveValue(20);
+    expect(oem).toHaveClass('border-primary');
+    // not overridden here → empty value, but placeholder shows the parent's value (not "inherited")
+    // ("Foreign/Domestic Windshield" also label a labour field, so take the glass-discount one)
+    const fw = screen.getAllByLabelText('Foreign Windshield')[0];
+    expect(fw).toHaveValue(null);
+    expect(fw).toHaveAttribute('placeholder', '5');
+    // a field with no parent value falls back to the "inherited" placeholder
+    expect(screen.getAllByLabelText('Domestic Windshield')[0]).toHaveAttribute(
+      'placeholder',
+      'inherited',
+    );
+  });
+
   it('exposes the carrier fee that GlassBooking lacks', () => {
     const onChange = vi.fn();
     render(<RuleConfigForm value={{}} onChange={onChange} />);

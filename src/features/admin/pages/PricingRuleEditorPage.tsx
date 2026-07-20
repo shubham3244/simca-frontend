@@ -50,6 +50,7 @@ export function PricingRuleEditorPage() {
   const [country, setCountry] = useState('');
   const [active, setActive] = useState(true);
   const [config, setConfig] = useState<Record<string, unknown>>({});
+  const [inheritedConfig, setInheritedConfig] = useState<Record<string, unknown> | null>(null);
   const [showRaw, setShowRaw] = useState(false);
 
   useEffect(() => {
@@ -89,6 +90,23 @@ export function PricingRuleEditorPage() {
       cancelled = true;
     };
   }, [id, isEdit]);
+
+  // When a parent (base) rule is attached, load its values so the editor shows
+  // them as the inherited baseline (Akash 2026-07-20).
+  useEffect(() => {
+    let cancelled = false;
+    if (!parentId) {
+      setInheritedConfig(null);
+      return;
+    }
+    pricingRulesApi
+      .getRule(parentId)
+      .then((r) => !cancelled && setInheritedConfig(r.config))
+      .catch(() => !cancelled && setInheritedConfig(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [parentId]);
 
   const showInsurer = scope === 'INSURER' || scope === 'SHOP_GROUP' || scope === 'SHOP_LOCATION';
   const showGroup = scope === 'SHOP_GROUP';
@@ -310,7 +328,7 @@ export function PricingRuleEditorPage() {
           blank to inherit it from the parent rule.
         </p>
 
-        <RuleConfigForm value={config} onChange={setConfig} />
+        <RuleConfigForm value={config} onChange={setConfig} inherited={inheritedConfig ?? undefined} />
 
         <div>
           <button
