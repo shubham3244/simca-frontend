@@ -67,18 +67,15 @@ describe('RuleConfigForm', () => {
     const oem = screen.getByLabelText('OEM');
     expect(oem).toHaveValue(20);
     expect(oem).toHaveClass('border-primary');
-    // not overridden here → the parent's value shows IN the field (muted italic),
-    // not as a placeholder, so it reads as an applied inherited value.
+    // not overridden here → the input stays EMPTY (so it can be typed/cleared),
+    // and what it inherits is stated as a caption below it.
     // ("Foreign/Domestic Windshield" also label a labour field, so take the glass-discount one)
     const fw = screen.getAllByLabelText('Foreign Windshield')[0];
-    expect(fw).toHaveValue(5);
-    expect(fw).toHaveClass('italic');
+    expect(fw).toHaveValue(null);
     expect(fw).not.toHaveClass('border-primary'); // inherited, not overridden
+    expect(screen.getByText('Inherits 5')).toBeInTheDocument();
     // a field the parent doesn't set either says so (not the bare "inherited")
-    expect(screen.getAllByLabelText('Domestic Windshield')[0]).toHaveAttribute(
-      'placeholder',
-      'not set in parent',
-    );
+    expect(screen.getAllByText('not set in parent').length).toBeGreaterThan(0);
   });
 
   it('with NO parent attached (base rule), unset fields show "—", not "inherited"', () => {
