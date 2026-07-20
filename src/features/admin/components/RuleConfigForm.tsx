@@ -46,6 +46,11 @@ function moneyStr(m: unknown): string | null {
 // Highlight applied to a field this rule overrides (vs inherits).
 const OVERRIDE_CLS = 'border-primary text-primary font-semibold';
 
+// Style for an inherited value shown IN the field (not as a faint placeholder):
+// muted + italic so it reads as "this value is in effect, from the parent" and
+// is clearly distinct from an override (OVERRIDE_CLS) and from a typed value.
+const INHERIT_CLS = 'italic text-muted-foreground';
+
 // Shown (instead of the parent's value) when a parent rule IS attached but it
 // doesn't set this field either — so "inherits 137" and "parent has nothing
 // here" read differently to the CSR/admin/manager.
@@ -105,19 +110,21 @@ function NumField({ label, path, hint, value, inherited, onChange }: FieldProps)
   const overridden = typeof v === 'number';
   const parentAttached = inherited !== undefined;
   const inh = parentAttached ? getPath(inherited, path) : undefined;
-  // Unset field shows the parent's actual value; if a parent is attached but it
-  // doesn't set this field either, say so; with no parent, plain "inherited".
-  const placeholder =
-    typeof inh === 'number' ? String(inh) : parentAttached ? NOT_IN_PARENT : 'inherited';
+  // Show the parent's value AS THE FIELD VALUE (muted+italic), so it reads as an
+  // applied inherited value, not an empty-field placeholder hint. Edit it to
+  // override (turns coloured); clear it to inherit again. Only genuinely-empty
+  // cases keep a placeholder: "not set in parent" (parent attached, no value) or
+  // "inherited" (no parent attached).
+  const showInherited = !overridden && typeof inh === 'number';
   return (
     <Input
       label={label}
       type="number"
       step="any"
-      value={overridden ? String(v) : ''}
+      value={overridden ? String(v) : showInherited ? String(inh) : ''}
       helperText={hint}
-      placeholder={placeholder}
-      className={overridden ? OVERRIDE_CLS : undefined}
+      placeholder={showInherited ? undefined : parentAttached ? NOT_IN_PARENT : 'inherited'}
+      className={overridden ? OVERRIDE_CLS : showInherited ? INHERIT_CLS : undefined}
       onChange={(e) => onChange(setPath(value, path, numOrUndef(e.target.value)))}
     />
   );
@@ -209,10 +216,11 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
     <div className="space-y-6">
       {inherited && (
         <p className="rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-          Fields show the <span className="font-medium">parent rule's values</span>.{' '}
-          <span className="font-semibold text-primary">Coloured</span> fields are overridden by this
-          rule; the rest are inherited — clear a field to go back to the parent's value. A field the
-          parent doesn't set either shows <span className="font-medium">"{NOT_IN_PARENT}"</span>.
+          <span className="italic">Grey italic</span> values are inherited from the{' '}
+          <span className="font-medium">parent rule</span> and are in effect. Edit one to override it
+          (it turns <span className="font-semibold text-primary">coloured</span>); clear it to go
+          back to inheriting. A field the parent doesn't set either shows{' '}
+          <span className="font-medium">"{NOT_IN_PARENT}"</span>.
         </p>
       )}
       <Section title="Glass discount (% off NAGS list)">
