@@ -9,6 +9,7 @@ import {
   type RuleScope,
 } from '../api/pricingRules.api';
 import { PencilIcon } from '../components/icons';
+import { PricingPreviewPanel } from '../components/PricingPreviewPanel';
 import type { ApiErrorResponse } from '../../../types/api.types';
 
 type ScopeFilter = 'ALL' | RuleScope;
@@ -97,6 +98,8 @@ export function PricingRulesListPage() {
           ))}
         </div>
       )}
+
+      <PricingPreviewPanel />
 
       <div className="w-56">
         <Select

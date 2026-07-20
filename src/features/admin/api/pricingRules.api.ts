@@ -90,6 +90,14 @@ export interface RuleMeta {
   rules: Array<{ id: string; name: string; scope: RuleScope }>;
 }
 
+/** The effective rule a claim at a shop + insurer would resolve to. */
+export interface PreviewResult {
+  shop: { id: string; code: string; name: string };
+  group: { id: string; name: string } | null;
+  rule: { id: string; version: number; name: string } | null;
+  config: Record<string, unknown>;
+}
+
 export interface ListRulesParams {
   scope?: RuleScope;
   insurerId?: string;
@@ -148,6 +156,15 @@ export const pricingRulesApi = {
 
   async meta(): Promise<RuleMeta> {
     const env = await apiClient.get<Envelope<RuleMeta>>('/pricing-rules/meta');
+    return env.data;
+  },
+
+  /** Resolve the effective rule for a shop (+ optional insurer) — the numbers a
+   *  claim there would price with, after the full hierarchy + parent merge. */
+  async previewRule(shopId: string, insurerId?: string): Promise<PreviewResult> {
+    const qs = new URLSearchParams({ shopId });
+    if (insurerId) qs.set('insurerId', insurerId);
+    const env = await apiClient.get<Envelope<PreviewResult>>(`/pricing-rules/preview?${qs.toString()}`);
     return env.data;
   },
 
