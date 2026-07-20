@@ -81,9 +81,9 @@ describe('RuleConfigForm', () => {
     );
   });
 
-  it('with NO parent attached, unset fields show the plain "inherited" placeholder', () => {
+  it('with NO parent attached (base rule), unset fields show "—", not "inherited"', () => {
     render(<RuleConfigForm value={{}} onChange={vi.fn()} />);
-    expect(screen.getByLabelText('OEM')).toHaveAttribute('placeholder', 'inherited');
+    expect(screen.getByLabelText('OEM')).toHaveAttribute('placeholder', '—');
   });
 
   it('exposes the carrier fee that GlassBooking lacks', () => {

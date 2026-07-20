@@ -123,7 +123,7 @@ function NumField({ label, path, hint, value, inherited, onChange }: FieldProps)
       step="any"
       value={overridden ? String(v) : showInherited ? String(inh) : ''}
       helperText={hint}
-      placeholder={showInherited ? undefined : parentAttached ? NOT_IN_PARENT : 'inherited'}
+      placeholder={showInherited ? undefined : parentAttached ? NOT_IN_PARENT : '—'}
       className={overridden ? OVERRIDE_CLS : showInherited ? INHERIT_CLS : undefined}
       onChange={(e) => onChange(setPath(value, path, numOrUndef(e.target.value)))}
     />
@@ -163,7 +163,7 @@ function MoneyField({ label, path, value, inherited, onChange }: Omit<FieldProps
         onChange={(e) => write(e.target.value, amount != null ? String(amount) : '')}
       >
         <option value="">
-          {inhLabel ? `Inherited (${inhLabel})` : parentAttached ? `Inherited — ${NOT_IN_PARENT}` : 'Inherited'}
+          {inhLabel ? `Inherited (${inhLabel})` : parentAttached ? `Inherited — ${NOT_IN_PARENT}` : 'Not set'}
         </option>
         <option value="FLAT">$ flat</option>
         <option value="PERCENT_OFF_LIST">% off list</option>
@@ -214,13 +214,20 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
 
   return (
     <div className="space-y-6">
-      {inherited && (
+      {parentAttached ? (
         <p className="rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
           <span className="italic">Grey italic</span> values are inherited from the{' '}
           <span className="font-medium">parent rule</span> and are in effect. Edit one to override it
           (it turns <span className="font-semibold text-primary">coloured</span>); clear it to go
           back to inheriting. A field the parent doesn't set either shows{' '}
           <span className="font-medium">"{NOT_IN_PARENT}"</span>.
+        </p>
+      ) : (
+        <p className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+          <span className="font-medium">Base rule (no parent).</span> There's no default to fall back
+          on, so set every field this rule needs — a field left blank is simply empty, not inherited.
+          To inherit and override only a few fields instead, pick a{' '}
+          <span className="font-medium">parent rule</span> above.
         </p>
       )}
       <Section title="Glass discount (% off NAGS list)">
@@ -246,7 +253,7 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
                 ? `Inherited (${inhLabourType})`
                 : parentAttached
                   ? `Inherited — ${NOT_IN_PARENT}`
-                  : 'Inherited'}
+                  : 'Not set'}
             </option>
             <option value="FLAT">Flat</option>
             <option value="MULTIPLIER">Multiplier</option>
@@ -282,7 +289,7 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
             }}
           >
             <option value="">
-              {inhMmgLabel ? `Inherited (${inhMmgLabel})` : parentAttached ? `Inherited — ${NOT_IN_PARENT}` : 'Inherited'}
+              {inhMmgLabel ? `Inherited (${inhMmgLabel})` : parentAttached ? `Inherited — ${NOT_IN_PARENT}` : 'Not set'}
             </option>
             <option value="FLOOR_DOLLARS">$ floor</option>
             <option value="FLOOR_PCT_OF_LIST">% of list floor</option>

@@ -15,9 +15,11 @@ import {
 } from '../api/pricingRules.api';
 import type { ApiErrorResponse } from '../../../types/api.types';
 
+// DEFAULT is intentionally NOT offered: the system-default scope was removed
+// (2026-07-20) — an INSURER base rule is the top of the hierarchy now, so we
+// don't let the UI recreate a DEFAULT rule.
 const SCOPES: Array<{ value: RuleScope; label: string; hint: string }> = [
-  { value: 'DEFAULT', label: 'Default (baseline)', hint: 'The floor — a complete config every claim inherits.' },
-  { value: 'INSURER', label: 'Insurer', hint: 'Overrides for one carrier, on top of the baseline.' },
+  { value: 'INSURER', label: 'Insurer', hint: 'A carrier rule — a complete base, or a child of another rule.' },
   { value: 'SHOP_GROUP', label: 'Shop group', hint: 'Overrides for a Belron/Novus group (optionally per carrier).' },
   { value: 'SHOP_LOCATION', label: 'Shop location', hint: 'Overrides for one shop (optionally per carrier).' },
 ];
@@ -323,9 +325,9 @@ export function PricingRuleEditorPage() {
       <div className="space-y-3">
         <p className="text-xs text-muted-foreground">
           Set the price fields below (mirrors the GlassBooking price-rule screen). A{' '}
-          <span className="font-medium">Default</span> rule holds a complete config; the other scopes
-          hold <span className="font-medium">only the fields they override</span> — leave a field
-          blank to inherit it from the parent rule.
+          <span className="font-medium">base rule</span> (no parent) holds a complete config; a{' '}
+          <span className="font-medium">child rule</span> (with a parent) holds only the fields it
+          overrides — leave a field blank to inherit it from the parent.
         </p>
 
         <RuleConfigForm value={config} onChange={setConfig} inherited={inheritedConfig ?? undefined} />
