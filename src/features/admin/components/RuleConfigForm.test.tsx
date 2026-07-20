@@ -63,19 +63,33 @@ describe('RuleConfigForm', () => {
         onChange={onChange}
       />,
     );
-    // overridden field: shows its own value + the override highlight class
+    // overridden field: shows its own value coloured + a reset-to-inherited link
     const oem = screen.getByLabelText('OEM');
     expect(oem).toHaveValue(20);
     expect(oem).toHaveClass('border-primary');
-    // not overridden here → the input stays EMPTY (so it can be typed/cleared),
-    // and what it inherits is stated as a caption below it.
+    expect(screen.getByText(/reset to 8/i)).toBeInTheDocument();
+    // not overridden → the inherited value sits IN the box (greyed italic), applied
     // ("Foreign/Domestic Windshield" also label a labour field, so take the glass-discount one)
     const fw = screen.getAllByLabelText('Foreign Windshield')[0];
-    expect(fw).toHaveValue(null);
-    expect(fw).not.toHaveClass('border-primary'); // inherited, not overridden
-    expect(screen.getByText('Inherits 5')).toBeInTheDocument();
+    expect(fw).toHaveValue(5);
+    expect(fw).toHaveClass('italic');
+    expect(fw).not.toHaveClass('border-primary');
     // a field the parent doesn't set either says so (not the bare "inherited")
     expect(screen.getAllByText('not set in parent').length).toBeGreaterThan(0);
+  });
+
+  it('reset reverts an override back to inheriting (removes the key)', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <RuleConfigForm
+        value={{ glassDiscountPct: { oem: 20 } }}
+        inherited={{ glassDiscountPct: { oem: 8 } }}
+        onChange={onChange}
+      />,
+    );
+    await user.click(screen.getByText(/reset to 8/i));
+    expect(onChange).toHaveBeenCalledWith({}); // oem key removed → back to inheriting
   });
 
   it('with NO parent attached (base rule), unset fields show "—", not "inherited"', () => {

@@ -46,6 +46,10 @@ function moneyStr(m: unknown): string | null {
 // Highlight applied to a field this rule overrides (vs inherits).
 const OVERRIDE_CLS = 'border-primary text-primary font-semibold';
 
+// The inherited value sits IN the box, greyed + italic, so it reads as an applied
+// inherited value (not a placeholder) — clearly distinct from an override.
+const INHERIT_CLS = 'italic text-muted-foreground';
+
 // Shown (instead of the parent's value) when a parent rule IS attached but it
 // doesn't set this field either — so "inherits 137" and "parent has nothing
 // here" read differently to the CSR/admin/manager.
@@ -106,29 +110,36 @@ function NumField({ label, path, hint, value, inherited, onChange }: FieldProps)
   const parentAttached = inherited !== undefined;
   const inh = parentAttached ? getPath(inherited, path) : undefined;
   const hasInh = typeof inh === 'number';
-  // The input is EMPTY whenever this rule isn't overriding the field — so typing
-  // starts a fresh override and there is no ghost value you can't delete. What
-  // the field currently inherits is stated in a caption BELOW it instead: an
-  // applied "Inherits N", or "not set in parent" when the parent has none.
-  const stateNote = overridden
-    ? undefined
-    : hasInh
-      ? `Inherits ${inh}`
-      : parentAttached
-        ? NOT_IN_PARENT
-        : undefined;
+  // Option A: the inherited value sits IN the box (greyed italic) so it reads as
+  // applied. Focusing selects it → typing REPLACES it (no append); overriding
+  // turns it coloured and shows a "reset" link; reset (or clearing) returns to
+  // the inherited value. "not set in parent" is a caption (nothing to show in-box).
+  const inheriting = !overridden && hasInh;
+  const stateNote = !overridden && !hasInh && parentAttached ? NOT_IN_PARENT : undefined;
   const helper = [hint, stateNote].filter(Boolean).join(' · ') || undefined;
   return (
-    <Input
-      label={label}
-      type="number"
-      step="any"
-      value={overridden ? String(v) : ''}
-      helperText={helper}
-      placeholder={!overridden && !parentAttached ? '—' : undefined}
-      className={overridden ? OVERRIDE_CLS : undefined}
-      onChange={(e) => onChange(setPath(value, path, numOrUndef(e.target.value)))}
-    />
+    <div className="flex flex-col gap-1">
+      <Input
+        label={label}
+        type="number"
+        step="any"
+        value={overridden ? String(v) : inheriting ? String(inh) : ''}
+        helperText={helper}
+        placeholder={!overridden && !parentAttached ? '—' : undefined}
+        className={overridden ? (parentAttached ? OVERRIDE_CLS : undefined) : inheriting ? INHERIT_CLS : undefined}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => onChange(setPath(value, path, numOrUndef(e.target.value)))}
+      />
+      {overridden && hasInh && (
+        <button
+          type="button"
+          onClick={() => onChange(setPath(value, path, undefined))}
+          className="self-start text-xs text-primary hover:underline"
+        >
+          ↺ reset to {inh}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -218,11 +229,10 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
     <div className="space-y-6">
       {parentAttached ? (
         <p className="rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-          Each field shows what it inherits from the <span className="font-medium">parent rule</span>{' '}
-          as a caption below it (<span className="font-medium">"Inherits N"</span>) — that value is in
-          effect. Type in a field to override it (it turns{' '}
-          <span className="font-semibold text-primary">coloured</span>); clear it to go back to
-          inheriting. A field the parent doesn't set shows{' '}
+          The <span className="font-medium">parent rule's</span> values are shown{' '}
+          <span className="italic">greyed inside each field</span> and are in effect. Type to override
+          one (it turns <span className="font-semibold text-primary">coloured</span>), then use{' '}
+          <span className="font-medium">reset</span> to go back. A field the parent doesn't set shows{' '}
           <span className="font-medium">"{NOT_IN_PARENT}"</span>.
         </p>
       ) : (
