@@ -18,10 +18,12 @@ import type { ApiErrorResponse } from '../../../types/api.types';
 // DEFAULT is intentionally NOT offered: the system-default scope was removed
 // (2026-07-20) — an INSURER base rule is the top of the hierarchy now, so we
 // don't let the UI recreate a DEFAULT rule.
+// Labels name the SHOP BREADTH the rule covers (every scope also picks a carrier
+// below, so "Insurer" was a confusing name for the all-shops case).
 const SCOPES: Array<{ value: RuleScope; label: string; hint: string }> = [
-  { value: 'INSURER', label: 'Insurer', hint: 'A carrier rule — a complete base, or a child of another rule.' },
-  { value: 'SHOP_GROUP', label: 'Shop group', hint: 'Overrides for a Belron/Novus group (optionally per carrier).' },
-  { value: 'SHOP_LOCATION', label: 'Shop location', hint: 'Overrides for one shop (optionally per carrier).' },
+  { value: 'INSURER', label: 'All shops (carrier-wide)', hint: "A carrier's prices used at every shop — a complete base rule, or a child of another rule." },
+  { value: 'SHOP_GROUP', label: 'A group of shops', hint: 'Overrides for a group of shops (optionally for one carrier).' },
+  { value: 'SHOP_LOCATION', label: 'One shop', hint: 'Overrides for one shop (optionally for one carrier).' },
 ];
 
 /**
