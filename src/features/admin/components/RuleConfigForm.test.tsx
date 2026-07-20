@@ -67,7 +67,7 @@ describe('RuleConfigForm', () => {
     const oem = screen.getByLabelText('OEM');
     expect(oem).toHaveValue(20);
     expect(oem).toHaveClass('border-primary');
-    expect(screen.getByText(/reset to 8/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /reset to 8/i })).toBeInTheDocument();
     // not overridden → the inherited value sits IN the box (greyed italic), applied
     // ("Foreign/Domestic Windshield" also label a labour field, so take the glass-discount one)
     const fw = screen.getAllByLabelText('Foreign Windshield')[0];
@@ -88,7 +88,7 @@ describe('RuleConfigForm', () => {
         onChange={onChange}
       />,
     );
-    await user.click(screen.getByText(/reset to 8/i));
+    await user.click(screen.getByRole('button', { name: /reset to 8/i }));
     expect(onChange).toHaveBeenCalledWith({}); // oem key removed → back to inheriting
   });
 

@@ -118,28 +118,35 @@ function NumField({ label, path, hint, value, inherited, onChange }: FieldProps)
   const stateNote = !overridden && !hasInh && parentAttached ? NOT_IN_PARENT : undefined;
   const helper = [hint, stateNote].filter(Boolean).join(' · ') || undefined;
   return (
-    <div className="flex flex-col gap-1">
-      <Input
-        label={label}
-        type="number"
-        step="any"
-        value={overridden ? String(v) : inheriting ? String(inh) : ''}
-        helperText={helper}
-        placeholder={!overridden && !parentAttached ? '—' : undefined}
-        className={overridden ? (parentAttached ? OVERRIDE_CLS : undefined) : inheriting ? INHERIT_CLS : undefined}
-        onFocus={(e) => e.currentTarget.select()}
-        onChange={(e) => onChange(setPath(value, path, numOrUndef(e.target.value)))}
-      />
-      {overridden && hasInh && (
-        <button
-          type="button"
-          onClick={() => onChange(setPath(value, path, undefined))}
-          className="self-start text-xs text-primary hover:underline"
-        >
-          ↺ reset to {inh}
-        </button>
-      )}
-    </div>
+    <Input
+      label={label}
+      type="number"
+      step="any"
+      value={overridden ? String(v) : inheriting ? String(inh) : ''}
+      helperText={helper}
+      placeholder={!overridden && !parentAttached ? '—' : undefined}
+      className={overridden ? (parentAttached ? OVERRIDE_CLS : undefined) : inheriting ? INHERIT_CLS : undefined}
+      onFocus={(e) => e.currentTarget.select()}
+      // Reset lives as a compact icon INSIDE the field (only when overridden) so
+      // overriding many fields doesn't stack a "reset" line under each one.
+      rightIcon={
+        overridden && hasInh ? (
+          <button
+            type="button"
+            onClick={() => onChange(setPath(value, path, undefined))}
+            aria-label={`Reset to ${inh}`}
+            title={`Reset to ${inh} (parent's value)`}
+            className="pointer-events-auto text-muted-foreground hover:text-foreground"
+          >
+            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
+          </button>
+        ) : undefined
+      }
+      onChange={(e) => onChange(setPath(value, path, numOrUndef(e.target.value)))}
+    />
   );
 }
 
@@ -231,8 +238,9 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
         <p className="rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
           The <span className="font-medium">parent rule's</span> values are shown{' '}
           <span className="italic">greyed inside each field</span> and are in effect. Type to override
-          one (it turns <span className="font-semibold text-primary">coloured</span>), then use{' '}
-          <span className="font-medium">reset</span> to go back. A field the parent doesn't set shows{' '}
+          one (it turns <span className="font-semibold text-primary">coloured</span>), then click the{' '}
+          <span className="font-medium">↺ reset icon</span> in the field to go back. A field the parent
+          doesn't set shows{' '}
           <span className="font-medium">"{NOT_IN_PARENT}"</span>.
         </p>
       ) : (
