@@ -21,7 +21,9 @@ const PRESENCE_LABEL: Record<Presence, string> = {
   away: 'Away',
 };
 
-function breadcrumbFromPath(pathname: string): string {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function breadcrumbFromPath(pathname: string): string {
   // The shell is shared between /call-center (real pages) and /call-center-v2
   // (dashboard preview), so strip either prefix.
   const stripped = pathname.replace(/^\/call-center(-v2)?\/?/, '');
@@ -33,13 +35,27 @@ function breadcrumbFromPath(pathname: string): string {
   if (stripped === 'settings') return 'Settings';
   if (stripped === 'batched-invoices') return 'Batched Invoices';
   if (stripped.startsWith('batched-invoices/')) return 'Batch Detail';
+  // Admin (ADMIN-only) pages — label the id routes as New / Edit rather than
+  // letting the raw UUID fall through to the title-caser.
+  if (stripped === 'admin/pricing-rules') return 'Admin / Price Rules';
+  if (stripped === 'admin/pricing-rules/new') return 'Admin / Price Rules / New';
+  if (stripped.startsWith('admin/pricing-rules/')) return 'Admin / Price Rules / Edit';
+  if (stripped === 'admin/groups') return 'Admin / Shop Groups';
+  if (stripped === 'admin/groups/new') return 'Admin / Shop Groups / New';
+  if (stripped.startsWith('admin/groups/')) return 'Admin / Shop Groups / Edit';
   // v2 preview sections (coming soon)
   if (stripped === 'quotes') return 'Quotes';
   if (stripped === 'quotes/new') return 'Quotes / New Quote';
   if (stripped === 'my-queue') return 'My Queue';
   if (stripped === 'messages') return 'Messages';
   if (stripped === 'knowledge-base') return 'Knowledge Base';
-  return stripped.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  // Fallback: title-case each segment, but drop id-looking (UUID) segments so an
+  // unlabelled detail route never shows a raw id.
+  return stripped
+    .split('/')
+    .filter((seg) => !UUID_RE.test(seg))
+    .map((seg) => seg.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()))
+    .join(' / ');
 }
 
 export function Topbar() {
