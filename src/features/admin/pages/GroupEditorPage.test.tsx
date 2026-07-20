@@ -6,6 +6,7 @@ import { pricingRulesApi, type ShopRef } from '../api/pricingRules.api';
 vi.mock('../api/pricingRules.api', () => ({
   pricingRulesApi: {
     listAllShops: vi.fn(),
+    listGroups: vi.fn(),
     getGroup: vi.fn(),
     createGroup: vi.fn(),
     updateGroup: vi.fn(),
@@ -25,6 +26,7 @@ describe('GroupEditorPage (new)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.listAllShops.mockResolvedValue(shops);
+    api.listGroups.mockResolvedValue([]);
     api.createGroup.mockResolvedValue({ id: 'gNew' });
     api.setGroupShops.mockResolvedValue({});
   });
@@ -67,6 +69,19 @@ describe('GroupEditorPage (new)', () => {
     fireEvent.change(screen.getByPlaceholderText(/search shops/i), { target: { value: 'beta' } });
     expect(screen.queryByText('Alpha Glass')).not.toBeInTheDocument();
     expect(screen.getByText('Beta Glass')).toBeInTheDocument();
+  });
+
+  it('shows which group a shop already belongs to, by name', async () => {
+    api.listAllShops.mockResolvedValue([
+      ...shops,
+      { id: 's3', code: 'GAMMA', name: 'Gamma Glass', groupId: 'g-x' },
+    ]);
+    api.listGroups.mockResolvedValue([
+      { id: 'g-x', code: 'BELRON', name: 'Belron', kind: 'BELRON', country: 'CA', active: true, shopCount: 1, ruleCount: 0, createdAt: '2026-01-01' },
+    ]);
+    renderWithProviders(<GroupEditorPage />, { initialEntries: ['/call-center/admin/groups/new'] });
+    await waitFor(() => expect(screen.getByText('Gamma Glass')).toBeInTheDocument());
+    expect(screen.getByText('in Belron')).toBeInTheDocument();
   });
 
   it('blocks save until code + name are filled', async () => {

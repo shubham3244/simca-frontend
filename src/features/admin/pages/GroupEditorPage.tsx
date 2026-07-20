@@ -4,6 +4,7 @@ import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { Checkbox } from '../../../components/ui/Checkbox';
+import { COUNTRIES } from '../../../lib/locations';
 import {
   pricingRulesApi,
   type CreateGroupInput,
@@ -49,6 +50,7 @@ export function GroupEditorPage() {
   const [allShops, setAllShops] = useState<ShopRef[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [shopFilter, setShopFilter] = useState('');
+  const [groupNameById, setGroupNameById] = useState<Record<string, string>>({});
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -61,9 +63,13 @@ export function GroupEditorPage() {
     setError(null);
 
     const load = async () => {
-      const shops = await pricingRulesApi.listAllShops();
+      const [shops, groupList] = await Promise.all([
+        pricingRulesApi.listAllShops(),
+        pricingRulesApi.listGroups(),
+      ]);
       if (cancelled) return;
       setAllShops(shops);
+      setGroupNameById(Object.fromEntries(groupList.map((g) => [g.id, g.name])));
 
       if (isEdit && id) {
         const g = await pricingRulesApi.getGroup(id);
@@ -195,7 +201,12 @@ export function GroupEditorPage() {
               </option>
             ))}
           </Select>
-          <Input label="Country (optional)" value={country} onChange={(e) => setCountry(e.target.value)} placeholder="CA" maxLength={3} />
+          <Select label="Country (optional)" value={country} onChange={(e) => setCountry(e.target.value)}>
+            <option value="">—</option>
+            {COUNTRIES.map((c) => (
+              <option key={c.code} value={c.code}>{c.name}</option>
+            ))}
+          </Select>
         </div>
         {isEdit && <Checkbox label="Active" checked={active} onChange={(e) => setActive(e.target.checked)} />}
       </section>
@@ -218,6 +229,7 @@ export function GroupEditorPage() {
           )}
           {sortedShops.map((s) => {
             const inOtherGroup = s.groupId != null && s.groupId !== id && !selected.has(s.id);
+            const otherGroupName = inOtherGroup ? (s.groupId ? groupNameById[s.groupId] : undefined) : undefined;
             return (
               <label
                 key={s.id}
@@ -229,7 +241,7 @@ export function GroupEditorPage() {
                 </span>
                 {inOtherGroup && (
                   <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-700">
-                    in another group
+                    in {otherGroupName ?? 'another group'}
                   </span>
                 )}
               </label>

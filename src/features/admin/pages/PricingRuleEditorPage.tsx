@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
+import { COUNTRIES } from '../../../lib/locations';
 import { Checkbox } from '../../../components/ui/Checkbox';
 import { RuleConfigForm } from '../components/RuleConfigForm';
 import {
@@ -291,13 +292,12 @@ export function PricingRuleEditorPage() {
         </h2>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. BCAA — Belron" />
-          <Input
-            label="Country (optional)"
-            value={country}
-            onChange={(e) => setCountry(e.target.value)}
-            placeholder="CA"
-            maxLength={3}
-          />
+          <Select label="Country (optional)" value={country} onChange={(e) => setCountry(e.target.value)}>
+            <option value="">—</option>
+            {COUNTRIES.map((c) => (
+              <option key={c.code} value={c.code}>{c.name}</option>
+            ))}
+          </Select>
         </div>
         <Checkbox label="Active" checked={active} onChange={(e) => setActive(e.target.checked)} />
       </section>
