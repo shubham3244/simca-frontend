@@ -72,11 +72,16 @@ describe('RuleConfigForm', () => {
     const fw = screen.getAllByLabelText('Foreign Windshield')[0];
     expect(fw).toHaveValue(null);
     expect(fw).toHaveAttribute('placeholder', '5');
-    // a field with no parent value falls back to the "inherited" placeholder
+    // a field the parent doesn't set either says so (not the bare "inherited")
     expect(screen.getAllByLabelText('Domestic Windshield')[0]).toHaveAttribute(
       'placeholder',
-      'inherited',
+      'not set in parent',
     );
+  });
+
+  it('with NO parent attached, unset fields show the plain "inherited" placeholder', () => {
+    render(<RuleConfigForm value={{}} onChange={vi.fn()} />);
+    expect(screen.getByLabelText('OEM')).toHaveAttribute('placeholder', 'inherited');
   });
 
   it('exposes the carrier fee that GlassBooking lacks', () => {

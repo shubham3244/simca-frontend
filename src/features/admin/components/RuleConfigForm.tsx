@@ -46,6 +46,11 @@ function moneyStr(m: unknown): string | null {
 // Highlight applied to a field this rule overrides (vs inherits).
 const OVERRIDE_CLS = 'border-primary text-primary font-semibold';
 
+// Shown (instead of the parent's value) when a parent rule IS attached but it
+// doesn't set this field either — so "inherits 137" and "parent has nothing
+// here" read differently to the CSR/admin/manager.
+const NOT_IN_PARENT = 'not set in parent';
+
 // ── immutable slash-path get/set ──────────────────────────────────────────────
 function getPath(cfg: Cfg, path: string): unknown {
   return path.split('/').reduce<unknown>((o, k) => {
@@ -98,9 +103,12 @@ interface FieldProps {
 function NumField({ label, path, hint, value, inherited, onChange }: FieldProps) {
   const v = getPath(value, path);
   const overridden = typeof v === 'number';
-  const inh = inherited ? getPath(inherited, path) : undefined;
-  // Unset field shows the parent's actual value as the placeholder (not "inherited").
-  const placeholder = typeof inh === 'number' ? String(inh) : 'inherited';
+  const parentAttached = inherited !== undefined;
+  const inh = parentAttached ? getPath(inherited, path) : undefined;
+  // Unset field shows the parent's actual value; if a parent is attached but it
+  // doesn't set this field either, say so; with no parent, plain "inherited".
+  const placeholder =
+    typeof inh === 'number' ? String(inh) : parentAttached ? NOT_IN_PARENT : 'inherited';
   return (
     <Input
       label={label}
@@ -128,7 +136,8 @@ function MoneyField({ label, path, value, inherited, onChange }: Omit<FieldProps
         : mode === 'PERCENT_OF_LIST'
           ? spec?.percentOf
           : undefined;
-  const inhLabel = inherited ? moneyStr(getPath(inherited, path)) : null;
+  const parentAttached = inherited !== undefined;
+  const inhLabel = parentAttached ? moneyStr(getPath(inherited, path)) : null;
 
   const write = (nextMode: string, nextAmount: string) => {
     if (nextMode === '') return onChange(setPath(value, path, undefined));
@@ -146,7 +155,9 @@ function MoneyField({ label, path, value, inherited, onChange }: Omit<FieldProps
         className={overridden ? OVERRIDE_CLS : undefined}
         onChange={(e) => write(e.target.value, amount != null ? String(amount) : '')}
       >
-        <option value="">{inhLabel ? `Inherited (${inhLabel})` : 'Inherited'}</option>
+        <option value="">
+          {inhLabel ? `Inherited (${inhLabel})` : parentAttached ? `Inherited — ${NOT_IN_PARENT}` : 'Inherited'}
+        </option>
         <option value="FLAT">$ flat</option>
         <option value="PERCENT_OFF_LIST">% off list</option>
         <option value="PERCENT_OF_LIST">% of list</option>
@@ -165,9 +176,20 @@ function MoneyField({ label, path, value, inherited, onChange }: Omit<FieldProps
 }
 
 export function RuleConfigForm({ value, onChange, inherited }: Props) {
+  const parentAttached = inherited !== undefined;
   const labourType = (getPath(value, 'labourType') as string) ?? '';
   const labourTypeOverridden = typeof getPath(value, 'labourType') === 'string';
-  const inhLabourType = inherited ? getPath(inherited, 'labourType') : undefined;
+  const inhLabourType = parentAttached ? getPath(inherited, 'labourType') : undefined;
+  const inhMmg = parentAttached
+    ? (getPath(inherited, 'minMarginGlass') as Record<string, unknown> | undefined)
+    : undefined;
+  const inhMmgLabel =
+    inhMmg?.mode === 'FLOOR_DOLLARS'
+      ? `$${inhMmg.amount} floor`
+      : inhMmg?.mode === 'FLOOR_PCT_OF_LIST'
+        ? `${inhMmg.pct}% floor`
+        : null;
+  const mmgOverridden = !!getPath(value, 'minMarginGlass');
   const taxableRaw = getPath(value, 'adminFees/taxable');
   const taxable = taxableRaw === true ? 'yes' : taxableRaw === false ? 'no' : '';
   const mmg = getPath(value, 'minMarginGlass') as Record<string, unknown> | undefined;
@@ -189,7 +211,8 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
         <p className="rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
           Fields show the <span className="font-medium">parent rule's values</span>.{' '}
           <span className="font-semibold text-primary">Coloured</span> fields are overridden by this
-          rule; the rest are inherited — clear a field to go back to the parent's value.
+          rule; the rest are inherited — clear a field to go back to the parent's value. A field the
+          parent doesn't set either shows <span className="font-medium">"{NOT_IN_PARENT}"</span>.
         </p>
       )}
       <Section title="Glass discount (% off NAGS list)">
@@ -210,7 +233,13 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
             className={labourTypeOverridden ? OVERRIDE_CLS : undefined}
             onChange={(e) => onChange(setPath(value, 'labourType', e.target.value || undefined))}
           >
-            <option value="">{inhLabourType ? `Inherited (${inhLabourType})` : 'Inherited'}</option>
+            <option value="">
+              {inhLabourType
+                ? `Inherited (${inhLabourType})`
+                : parentAttached
+                  ? `Inherited — ${NOT_IN_PARENT}`
+                  : 'Inherited'}
+            </option>
             <option value="FLAT">Flat</option>
             <option value="MULTIPLIER">Multiplier</option>
           </Select>
@@ -231,6 +260,7 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
           <Select
             label="Minimum margin glass — mode"
             value={mmgMode}
+            className={mmgOverridden ? OVERRIDE_CLS : undefined}
             onChange={(e) => {
               const m = e.target.value;
               if (!m) return onChange(setPath(value, 'minMarginGlass', undefined));
@@ -243,7 +273,9 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
               );
             }}
           >
-            <option value="">Inherited</option>
+            <option value="">
+              {inhMmgLabel ? `Inherited (${inhMmgLabel})` : parentAttached ? `Inherited — ${NOT_IN_PARENT}` : 'Inherited'}
+            </option>
             <option value="FLOOR_DOLLARS">$ floor</option>
             <option value="FLOOR_PCT_OF_LIST">% of list floor</option>
           </Select>
@@ -252,6 +284,7 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
             type="number"
             step="any"
             disabled={mmgMode === ''}
+            className={mmgOverridden ? OVERRIDE_CLS : undefined}
             value={mmgAmount != null ? String(mmgAmount) : ''}
             onChange={(e) => {
               const key = mmgMode === 'FLOOR_PCT_OF_LIST' ? 'pct' : 'amount';
