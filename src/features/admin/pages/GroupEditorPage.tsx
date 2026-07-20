@@ -14,6 +14,16 @@ import type { ApiErrorResponse } from '../../../types/api.types';
 
 const KINDS: GroupKind[] = ['BELRON', 'NOVUS', 'ISP'];
 
+/** Suggest a code from the name: UPPER, non-alphanumerics → dashes, trimmed. */
+function deriveCode(name: string): string {
+  return name
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 50);
+}
+
 /**
  * Create / edit a shop-group and its membership. A shop belongs to at most one
  * group; the checkboxes flag shops already in another group so the CSR doesn't
@@ -25,12 +35,14 @@ export function GroupEditorPage() {
   const navigate = useNavigate();
 
   const [code, setCode] = useState('');
+  const [codeTouched, setCodeTouched] = useState(false);
   const [name, setName] = useState('');
   const [kind, setKind] = useState<GroupKind>('ISP');
   const [country, setCountry] = useState('');
   const [active, setActive] = useState(true);
   const [allShops, setAllShops] = useState<ShopRef[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [shopFilter, setShopFilter] = useState('');
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -69,10 +81,13 @@ export function GroupEditorPage() {
   }, [id, isEdit]);
 
   const memberCount = selected.size;
-  const sortedShops = useMemo(
-    () => [...allShops].sort((a, b) => a.name.localeCompare(b.name)),
-    [allShops],
-  );
+  const sortedShops = useMemo(() => {
+    const sorted = [...allShops].sort((a, b) => a.name.localeCompare(b.name));
+    const t = shopFilter.trim().toLowerCase();
+    return t
+      ? sorted.filter((s) => s.name.toLowerCase().includes(t) || s.code.toLowerCase().includes(t))
+      : sorted;
+  }, [allShops, shopFilter]);
 
   function toggle(shopId: string) {
     setSelected((prev) => {
@@ -144,12 +159,33 @@ export function GroupEditorPage() {
 
       <section className="space-y-4 rounded-lg border border-border bg-card p-5">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Input label="Code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="BELRON" />
-          <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Belron (Speedy Glass)" />
-          <Select label="Kind" value={kind} onChange={(e) => setKind(e.target.value as GroupKind)}>
+          <Input
+            label="Name"
+            value={name}
+            onChange={(e) => {
+              const v = e.target.value;
+              setName(v);
+              // auto-fill the code from the name until the admin edits it themselves
+              if (!isEdit && !codeTouched) setCode(deriveCode(v));
+            }}
+            placeholder="e.g. Novus British Columbia"
+          />
+          <Input
+            label="Code"
+            value={code}
+            onChange={(e) => { setCode(e.target.value); setCodeTouched(true); }}
+            placeholder="e.g. NOVUS-BC"
+            helperText={isEdit ? undefined : 'Auto-filled from the name — a short unique key. Edit if you want.'}
+          />
+          <Select
+            label="Kind"
+            value={kind}
+            onChange={(e) => setKind(e.target.value as GroupKind)}
+            helperText="Brand category (Belron / Novus / ISP = independent). A label only — pricing follows the shops in the group, not the kind."
+          >
             {KINDS.map((k) => (
               <option key={k} value={k}>
-                {k}
+                {k === 'ISP' ? 'ISP (independent)' : k}
               </option>
             ))}
           </Select>
@@ -165,7 +201,15 @@ export function GroupEditorPage() {
           </h2>
           <span className="text-xs text-muted-foreground">{memberCount} selected</span>
         </div>
+        <Input
+          value={shopFilter}
+          onChange={(e) => setShopFilter(e.target.value)}
+          placeholder="Search shops by name or code…"
+        />
         <div className="max-h-80 space-y-1 overflow-y-auto">
+          {sortedShops.length === 0 && (
+            <p className="px-2 py-3 text-sm text-muted-foreground">No shops match “{shopFilter}”.</p>
+          )}
           {sortedShops.map((s) => {
             const inOtherGroup = s.groupId != null && s.groupId !== id && !selected.has(s.id);
             return (

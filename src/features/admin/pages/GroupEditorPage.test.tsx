@@ -48,6 +48,27 @@ describe('GroupEditorPage (new)', () => {
     expect(api.setGroupShops).toHaveBeenCalledWith('gNew', ['s1']);
   });
 
+  it('auto-derives the code from the name until the admin edits the code', async () => {
+    renderWithProviders(<GroupEditorPage />, { initialEntries: ['/call-center/admin/groups/new'] });
+    await waitFor(() => expect(screen.getByText('Alpha Glass')).toBeInTheDocument());
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Novus British Columbia' } });
+    expect(screen.getByLabelText('Code')).toHaveValue('NOVUS-BRITISH-COLUMBIA');
+
+    // once the admin types their own code, it stops following the name
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'NOVUS-BC' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Novus BC West' } });
+    expect(screen.getByLabelText('Code')).toHaveValue('NOVUS-BC');
+  });
+
+  it('filters the member-shop list by the search box', async () => {
+    renderWithProviders(<GroupEditorPage />, { initialEntries: ['/call-center/admin/groups/new'] });
+    await waitFor(() => expect(screen.getByText('Alpha Glass')).toBeInTheDocument());
+    fireEvent.change(screen.getByPlaceholderText(/search shops/i), { target: { value: 'beta' } });
+    expect(screen.queryByText('Alpha Glass')).not.toBeInTheDocument();
+    expect(screen.getByText('Beta Glass')).toBeInTheDocument();
+  });
+
   it('blocks save until code + name are filled', async () => {
     renderWithProviders(<GroupEditorPage />, { initialEntries: ['/call-center/admin/groups/new'] });
     await waitFor(() => expect(screen.getByText('Alpha Glass')).toBeInTheDocument());
