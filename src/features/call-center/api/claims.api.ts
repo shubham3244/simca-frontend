@@ -799,7 +799,7 @@ export interface AddPartInput {
   shopPrice?:      number;
   carrierPrice?:   number;
   nagsPartId?:     string;
-  lineType?:       'GLASS' | 'ADHESIVE' | 'MOULDING' | 'HARDWARE' | 'CALIBRATION' | 'REPAIR' | 'BUY_BACK' | 'REBATE' | 'OTHER';
+  lineType?:       'GLASS' | 'ADHESIVE' | 'MOULDING' | 'HARDWARE' | 'RAIN_SENSOR' | 'GEL_PAD' | 'RAIN_PAD' | 'CLIP' | 'CALIBRATION' | 'REPAIR' | 'BUY_BACK' | 'REBATE' | 'OTHER';
   linkedToPartId?: string;
   glassCategory?:  GlassCategory;
   prefixCd?:       string;

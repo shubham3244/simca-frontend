@@ -26,13 +26,23 @@ interface AddCustomPartModalProps {
 // stays the generic, never-rule-priced fallback.
 type CustomLineType = Extract<
   NonNullable<AddPartInput['lineType']>,
-  'OTHER' | 'MOULDING' | 'HARDWARE' | 'ADHESIVE'
+  'OTHER' | 'MOULDING' | 'HARDWARE' | 'ADHESIVE' | 'RAIN_SENSOR' | 'GEL_PAD' | 'RAIN_PAD' | 'CLIP'
 >;
 const CUSTOM_LINE_TYPES: ReadonlyArray<{ value: CustomLineType; label: string }> = [
-  { value: 'OTHER',    label: 'Other / sundry' },
-  { value: 'ADHESIVE', label: 'Adhesive (urethane kit)' },
-  { value: 'MOULDING', label: 'Moulding' },
-  { value: 'HARDWARE', label: 'Hardware' },
+  { value: 'OTHER',       label: 'Other / sundry' },
+  { value: 'ADHESIVE',    label: 'Adhesive (urethane kit)' },
+  { value: 'MOULDING',    label: 'Moulding' },
+  { value: 'HARDWARE',    label: 'Hardware' },
+  { value: 'CLIP',        label: 'Clip / clip kit' },
+  { value: 'RAIN_SENSOR', label: 'Rain sensor' },
+  { value: 'GEL_PAD',     label: 'Gel pad' },
+  { value: 'RAIN_PAD',    label: 'Rain pad' },
+];
+
+// Accessory types the backend rule-prices from their own MoneySpec when the CSR
+// leaves Shop Price at $0 (mirrors accessorySpecFor on the server).
+const RULE_PRICED_ACCESSORIES: ReadonlyArray<CustomLineType> = [
+  'MOULDING', 'HARDWARE', 'RAIN_SENSOR', 'GEL_PAD', 'RAIN_PAD', 'CLIP',
 ];
 
 // The backend rule-prices adhesive from kitFlatByHours[kitSize]; our seed uses a
@@ -167,13 +177,11 @@ export function AddCustomPartModal({
           value={lineType}
           onChange={(e) => setLineType(e.target.value as CustomLineType)}
           helperText={
-            lineType === 'MOULDING'
-              ? 'Leave Shop Price at $0 to auto-apply the carrier rule’s moulding rate.'
-              : lineType === 'ADHESIVE'
-                ? 'Leave Shop Price at $0 to auto-apply the carrier rule’s adhesive kit rate.'
-                : lineType === 'HARDWARE'
-                  ? 'No carrier hardware rate is configured yet — enter the price manually.'
-                  : 'Generic line — priced from the values you enter below.'
+            lineType === 'ADHESIVE'
+              ? 'Leave Shop Price at $0 to auto-apply the carrier rule’s adhesive kit rate.'
+              : RULE_PRICED_ACCESSORIES.includes(lineType)
+                ? 'Leave Shop Price at $0 to auto-apply the carrier rule’s rate for this item (if configured); otherwise enter it manually.'
+                : 'Generic line — priced from the values you enter below.'
           }
         >
           {CUSTOM_LINE_TYPES.map((t) => (

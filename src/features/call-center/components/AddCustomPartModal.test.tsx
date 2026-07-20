@@ -57,6 +57,24 @@ describe('AddCustomPartModal — line-type routing', () => {
     });
   });
 
+  it('sends a split accessory type (GEL_PAD) at $0 so the backend rule-prices it', async () => {
+    open();
+    fireEvent.change(screen.getByPlaceholderText(/OEM-73111/i), {
+      target: { value: 'GEL-1' },
+    });
+    fireEvent.change(screen.getByLabelText(/line type/i), {
+      target: { value: 'GEL_PAD' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /add part/i }));
+
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(1));
+    expect(mockAdd.mock.calls[0][1]).toMatchObject({
+      partNumber: 'GEL-1',
+      lineType: 'GEL_PAD',
+      shopPrice: 0,
+    });
+  });
+
   it('sends lineType HARDWARE when Hardware is picked', async () => {
     open();
     fireEvent.change(screen.getByPlaceholderText(/OEM-73111/i), {

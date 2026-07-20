@@ -59,6 +59,10 @@ export function categoryOf(action: string | null | undefined): AuditCategory {
     a.startsWith('claim.adhesive_')   ||
     a.startsWith('claim.moulding_')   ||
     a.startsWith('claim.hardware_')   ||
+    a.startsWith('claim.rain_sensor_')||
+    a.startsWith('claim.gel_pad_')    ||
+    a.startsWith('claim.rain_pad_')   ||
+    a.startsWith('claim.clip_')       ||
     a.startsWith('claim.calibration_')||
     a.startsWith('claim.repair_')     ||
     a.startsWith('claim.buy_back_')   ||
