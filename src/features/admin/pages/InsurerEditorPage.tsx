@@ -78,7 +78,18 @@ export function InsurerEditorPage() {
     setContact((c) => ({ ...c, [k]: e.target.value }));
 
   useEffect(() => {
-    if (!isEdit || !id) return;
+    if (!isEdit || !id) {
+      // Create mode still needs the base rules — the optional "default price
+      // rule" picker lets the admin assign one in the same step as creating.
+      let cancelledNew = false;
+      pricingRulesApi
+        .listRules({ scope: 'INSURER' })
+        .then((bases) => !cancelledNew && setBaseRules(bases))
+        .catch(() => undefined); // picker just stays empty
+      return () => {
+        cancelledNew = true;
+      };
+    }
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -177,9 +188,21 @@ export function InsurerEditorPage() {
           ...(contactPayload(false) as Partial<Record<keyof InsurerContact, string>>),
         };
         const created = await insurersApi.create(body);
-        // Land on the editor: assigning the default price rule is the natural
-        // next step for a new carrier, so put it right in front of the admin.
+        if (assignId) {
+          // The admin picked a default rule on the create form — assign it in
+          // the same step (failure degrades to the editor's "None yet" state).
+          try {
+            await insurersApi.setDefaultRule(created.id, assignId);
+          } catch {
+            /* editor will show the missing-rule state; assign can be retried there */
+          }
+          setAssignId('');
+        }
+        // Land on the editor. NOTE: /new and /:id render this same component, so
+        // React KEEPS the instance across this navigate — reset saving or the
+        // edit page's Save button spins forever (bug seen in manual testing).
         navigate(`/call-center/admin/insurers/${created.id}`);
+        setSaving(false);
       }
     } catch (err) {
       setError((err as ApiErrorResponse)?.message ?? 'Save failed.');
@@ -222,69 +245,9 @@ export function InsurerEditorPage() {
         <p className="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>
       )}
 
-      <section className="space-y-4 rounded-lg border border-border bg-card p-5">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          Insurer info
-        </h2>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Input
-            label="Name"
-            value={name}
-            onChange={(e) => {
-              const v = e.target.value;
-              setName(v);
-              if (!isEdit && !codeTouched) setCode(deriveCode(v));
-            }}
-            placeholder="e.g. Peel Mutual Insurance"
-          />
-          <Input
-            label="Code"
-            value={code}
-            onChange={(e) => { setCode(e.target.value); setCodeTouched(true); }}
-            placeholder="e.g. PEEL MUTUAL"
-            helperText={
-              isEdit
-                ? 'Must match the carrier name used on claims. Changing it re-points which claims price with this insurer.'
-                : 'Auto-filled from the name. Must match the carrier name used on claims.'
-            }
-          />
-          <Input
-            label="Carrier number (optional)"
-            value={contact.carrierNumber}
-            onChange={setC('carrierNumber')}
-            placeholder="e.g. 8095991"
-            helperText="Industry carrier ID — used on invoices/exports."
-          />
-          <Select label="Country (optional)" value={country} onChange={(e) => setCountry(e.target.value)}>
-            <option value="">—</option>
-            {COUNTRIES.map((c) => (
-              <option key={c.code} value={c.code}>{c.name}</option>
-            ))}
-          </Select>
-        </div>
-        {isEdit && <Checkbox label="Active" checked={active} onChange={(e) => setActive(e.target.checked)} />}
-      </section>
-
-      <section className="space-y-4 rounded-lg border border-border bg-card p-5">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          Contact & billing (optional)
-        </h2>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Input label="Billing email" type="email" value={contact.billingEmail} onChange={setC('billingEmail')}
-            placeholder="billing@carrier.com" helperText="Where this carrier receives invoices." />
-          <Input label="Main telephone" value={contact.phone} onChange={setC('phone')} placeholder="e.g. 555-555-5555" />
-          <Input label="Contact person" value={contact.contactName} onChange={setC('contactName')} />
-          <Input label="Contact phone" value={contact.contactPhone} onChange={setC('contactPhone')} />
-          <Input label="Address 1" value={contact.address1} onChange={setC('address1')} />
-          <Input label="Address 2" value={contact.address2} onChange={setC('address2')} />
-          <Input label="City" value={contact.city} onChange={setC('city')} />
-          <Input label="Province / State" value={contact.province} onChange={setC('province')} />
-          <Input label="Postal code" value={contact.postalCode} onChange={setC('postalCode')} />
-        </div>
-        <Textarea label="Carrier note" value={contact.note} onChange={setC('note')} rows={3}
-          placeholder="Internal notes about this carrier…" />
-      </section>
-
+      {/* FIRST section in edit mode — assigning/checking the default rule is the
+          most common task on an insurer (Akash), and after "Create insurer"
+          lands here it must be visible without scrolling. */}
       {isEdit && (
         <section className="space-y-3 rounded-lg border border-border bg-card p-5">
           <div className="flex items-center justify-between">
@@ -406,6 +369,93 @@ export function InsurerEditorPage() {
           )}
         </section>
       )}
+
+      <section className="space-y-4 rounded-lg border border-border bg-card p-5">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          Insurer info
+        </h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Input
+            label="Name"
+            value={name}
+            onChange={(e) => {
+              const v = e.target.value;
+              setName(v);
+              if (!isEdit && !codeTouched) setCode(deriveCode(v));
+            }}
+            placeholder="e.g. Peel Mutual Insurance"
+          />
+          <Input
+            label="Code"
+            value={code}
+            onChange={(e) => { setCode(e.target.value); setCodeTouched(true); }}
+            placeholder="e.g. PEEL MUTUAL"
+            helperText={
+              isEdit
+                ? 'Must match the carrier name used on claims. Changing it re-points which claims price with this insurer.'
+                : 'Auto-filled from the name. Must match the carrier name used on claims.'
+            }
+          />
+          <Input
+            label="Carrier number (optional)"
+            value={contact.carrierNumber}
+            onChange={setC('carrierNumber')}
+            placeholder="e.g. 8095991"
+            helperText="Industry carrier ID — used on invoices/exports."
+          />
+          <Select label="Country (optional)" value={country} onChange={(e) => setCountry(e.target.value)}>
+            <option value="">—</option>
+            {COUNTRIES.map((c) => (
+              <option key={c.code} value={c.code}>{c.name}</option>
+            ))}
+          </Select>
+        </div>
+        {isEdit && <Checkbox label="Active" checked={active} onChange={(e) => setActive(e.target.checked)} />}
+      </section>
+
+      {/* Create mode: pick the default rule up front — it's assigned right after
+          the insurer is created (one step, no hunting for the section later). */}
+      {!isEdit && otherBases.length > 0 && (
+        <section className="space-y-3 rounded-lg border border-border bg-card p-5">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+            Default price rule (optional)
+          </h2>
+          <Select
+            label="Start from an existing carrier's pricing"
+            value={assignId}
+            onChange={(e) => setAssignId(e.target.value)}
+            helperText="Assigned as this carrier's default right after you create it — adjust anytime."
+          >
+            <option value="">— none yet (assign later) —</option>
+            {otherBases.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.insurer && !r.name.startsWith(r.insurer.name) ? `${r.insurer.name} — ` : ''}
+                {r.name} (v{r.version} · {formatDate(r.updatedAt)})
+              </option>
+            ))}
+          </Select>
+        </section>
+      )}
+
+      <section className="space-y-4 rounded-lg border border-border bg-card p-5">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          Contact & billing (optional)
+        </h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Input label="Billing email" type="email" value={contact.billingEmail} onChange={setC('billingEmail')}
+            placeholder="billing@carrier.com" helperText="Where this carrier receives invoices." />
+          <Input label="Main telephone" value={contact.phone} onChange={setC('phone')} placeholder="e.g. 555-555-5555" />
+          <Input label="Contact person" value={contact.contactName} onChange={setC('contactName')} />
+          <Input label="Contact phone" value={contact.contactPhone} onChange={setC('contactPhone')} />
+          <Input label="Address 1" value={contact.address1} onChange={setC('address1')} />
+          <Input label="Address 2" value={contact.address2} onChange={setC('address2')} />
+          <Input label="City" value={contact.city} onChange={setC('city')} />
+          <Input label="Province / State" value={contact.province} onChange={setC('province')} />
+          <Input label="Postal code" value={contact.postalCode} onChange={setC('postalCode')} />
+        </div>
+        <Textarea label="Carrier note" value={contact.note} onChange={setC('note')} rows={3}
+          placeholder="Internal notes about this carrier…" />
+      </section>
 
       <div className="flex items-center justify-between">
         <div>

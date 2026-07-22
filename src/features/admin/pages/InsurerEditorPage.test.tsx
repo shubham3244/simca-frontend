@@ -75,6 +75,25 @@ describe('InsurerEditorPage (new)', () => {
     // Landed on the editor for the new insurer — the assign step is visible.
     await waitFor(() => expect(api.get).toHaveBeenCalledWith('iNew'));
     await waitFor(() => expect(screen.getByText(/no default rule yet/i)).toBeInTheDocument());
+    // /new and /:id share the component instance across the navigate — saving
+    // must be reset or this button spins forever (regression from manual test).
+    expect(screen.getByRole('button', { name: /save changes/i })).toBeEnabled();
+  });
+
+  it('picking a default rule on the create form assigns it right after create', async () => {
+    rulesApi.listRules.mockResolvedValue([
+      ruleSummary({ id: 'rPeel', name: 'Peel base' }),
+    ]);
+    api.setDefaultRule.mockResolvedValue(detail({ id: 'iNew' }));
+    renderWithProviders(ui, { initialEntries: ['/call-center/admin/insurers/new'] });
+
+    await waitFor(() => expect(screen.getByLabelText(/start from an existing carrier/i)).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Peel Mutual' } });
+    fireEvent.change(screen.getByLabelText(/start from an existing carrier/i), { target: { value: 'rPeel' } });
+    fireEvent.click(screen.getByRole('button', { name: /create insurer/i }));
+
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.setDefaultRule).toHaveBeenCalledWith('iNew', 'rPeel'));
   });
 
   it('blocks save until code + name are filled', async () => {
