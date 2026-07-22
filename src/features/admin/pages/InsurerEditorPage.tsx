@@ -127,7 +127,9 @@ export function InsurerEditorPage() {
   // carriers' active BASE rules (child rules excluded — a child's config alone
   // is partial, the backend rejects them for cross-carrier assign).
   const ownBases = useMemo(
-    () => baseRules.filter((r) => r.insurer?.id === id),
+    // Only true BASE rules (no parent) are assignable as the default — a child
+    // rule alone is a hollow base (backend rejects it too).
+    () => baseRules.filter((r) => r.insurer?.id === id && !r.parentId),
     [baseRules, id],
   );
   const otherBases = useMemo(
@@ -239,7 +241,13 @@ export function InsurerEditorPage() {
     }
   }
 
-  if (loading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  // /new and /:id are the SAME persisted component, so after create→navigate(/:id)
+  // `loading` (init-once = false in create mode) stays false until the edit effect
+  // runs post-paint — which would flash the edit form with stale/empty data. Also
+  // hold the first paint until this id's detail has actually loaded.
+  if (loading || (isEdit && detail?.id !== id && !error)) {
+    return <p className="text-sm text-muted-foreground">Loading…</p>;
+  }
 
   const dr = detail?.defaultRule ?? null;
 

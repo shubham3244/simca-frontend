@@ -56,7 +56,8 @@ describe('RuleConfigForm', () => {
       const onChange = vi.fn();
       render(<RuleConfigForm value={{}} onChange={onChange} />);
       fireEvent.change(screen.getByLabelText('Adhesive mode'), { target: { value: 'PER_TUBE' } });
-      expect(onChange).toHaveBeenCalledWith({ adhesive: { mode: 'PER_TUBE', perTube: 0 } });
+      // perTube left UNSET (not 0) so the backend FLAT fallback fires, not $0 pricing
+      expect(onChange).toHaveBeenCalledWith({ adhesive: { mode: 'PER_TUBE' } });
 
       const onChange2 = vi.fn();
       render(<RuleConfigForm value={{ adhesive: { mode: 'PER_TUBE', perTube: 18 } }} onChange={onChange2} />);

@@ -362,8 +362,11 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
                 setPath(
                   value,
                   'adhesive',
+                  // Leave perTube UNSET when there's no rate yet — the backend
+                  // then falls back to the FLAT kit table instead of pricing $0
+                  // (perTube:0 would force every adhesive line to $0).
                   m === 'PER_TUBE'
-                    ? { mode: 'PER_TUBE', perTube: numOrUndef(String(adhPerTube ?? '')) ?? 0 }
+                    ? { mode: 'PER_TUBE', perTube: numOrUndef(String(adhPerTube ?? '')) }
                     : { mode: 'FLAT' },
                 ),
               );
@@ -388,7 +391,9 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
             value={adhPerTube != null ? String(adhPerTube) : ''}
             helperText="Amount = tubes × this rate"
             onChange={(e) =>
-              onChange(setPath(value, 'adhesive', { mode: 'PER_TUBE', perTube: numOrUndef(e.target.value) ?? 0 }))
+              // Blank → perTube unset → backend uses the FLAT kit-table fallback
+              // (never $0). See the mode select above.
+              onChange(setPath(value, 'adhesive', { mode: 'PER_TUBE', perTube: numOrUndef(e.target.value) }))
             }
           />
         </div>
