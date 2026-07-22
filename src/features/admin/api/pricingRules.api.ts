@@ -218,3 +218,80 @@ export const pricingRulesApi = {
     return env.data;
   },
 };
+
+// ── Insurers (carriers) ─────────────────────────────────────────────────────
+
+export interface InsurerSummary {
+  id: string;
+  code: string;
+  name: string;
+  country: string | null;
+  active: boolean;
+  /** Active pricing rules keyed to this insurer. */
+  ruleCount: number;
+  /** Claims attached to this insurer. */
+  claimCount: number;
+  /** Whether an INSURER-scope base (default) rule exists for this insurer. */
+  hasDefaultRule: boolean;
+  createdAt: string;
+}
+
+/** The insurer's default rule — the base layer the pricing resolver picks. */
+export interface DefaultRuleRef {
+  id: string;
+  name: string;
+  version: number;
+  /** True when the config has every field needed to price a claim on its own. */
+  complete: boolean;
+}
+
+export interface InsurerDetail extends InsurerSummary {
+  defaultRule: DefaultRuleRef | null;
+  /** Count of active INSURER-scope rules; >1 means the highest version wins. */
+  activeRuleCount: number;
+}
+
+export interface CreateInsurerInput {
+  code: string;
+  name: string;
+  country?: string;
+  active?: boolean;
+}
+
+export interface UpdateInsurerInput {
+  code?: string;
+  name?: string;
+  /** A country code, or null to clear it. */
+  country?: string | null;
+  active?: boolean;
+}
+
+/**
+ * Admin insurer (carrier) API. Backs the Admin › Insurers surface. Every route
+ * is ADMIN-gated on the backend and the router, same as groups/pricing-rules.
+ */
+export const insurersApi = {
+  async list(): Promise<InsurerSummary[]> {
+    const env = await apiClient.get<Envelope<{ items: InsurerSummary[] }>>('/insurers');
+    return env.data.items;
+  },
+
+  async get(id: string): Promise<InsurerDetail> {
+    const env = await apiClient.get<Envelope<InsurerDetail>>(`/insurers/${id}`);
+    return env.data;
+  },
+
+  async create(input: CreateInsurerInput): Promise<InsurerSummary> {
+    const env = await apiClient.post<Envelope<InsurerSummary>>('/insurers', input);
+    return env.data;
+  },
+
+  async update(id: string, input: UpdateInsurerInput): Promise<InsurerSummary> {
+    const env = await apiClient.patch<Envelope<InsurerSummary>>(`/insurers/${id}`, input);
+    return env.data;
+  },
+
+  async remove(id: string): Promise<void> {
+    await apiClient.delete<void>(`/insurers/${id}`);
+  },
+};

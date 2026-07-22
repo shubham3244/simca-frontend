@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
@@ -37,6 +37,7 @@ export function PricingRuleEditorPage() {
   const { id } = useParams<{ id: string }>();
   const isEdit = Boolean(id);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   const [meta, setMeta] = useState<RuleMeta | null>(null);
   const [loading, setLoading] = useState(true);
@@ -79,6 +80,20 @@ export function PricingRuleEditorPage() {
         setCountry(rule.country ?? '');
         setActive(rule.active);
         setConfig(rule.config);
+      } else {
+        // Prefill from the query string when arriving via a "Create default rule"
+        // link (Insurers editor → ?scope=INSURER&insurerId=…). Only trust an id
+        // that exists in meta so a stale link can't set a dangling key.
+        const qsScope = searchParams.get('scope');
+        if (qsScope === 'INSURER' || qsScope === 'SHOP_GROUP' || qsScope === 'SHOP_LOCATION') {
+          setScope(qsScope);
+        }
+        const qsInsurer = searchParams.get('insurerId');
+        if (qsInsurer && m.insurers.some((ins) => ins.id === qsInsurer)) {
+          setInsurerId(qsInsurer);
+          const ins = m.insurers.find((x) => x.id === qsInsurer);
+          if (ins) setName(`${ins.name} — base`);
+        }
       }
     };
 
@@ -93,7 +108,7 @@ export function PricingRuleEditorPage() {
     return () => {
       cancelled = true;
     };
-  }, [id, isEdit]);
+  }, [id, isEdit, searchParams]);
 
   // When a parent (base) rule is attached, load its values so the editor shows
   // them as the inherited baseline (Akash 2026-07-20).

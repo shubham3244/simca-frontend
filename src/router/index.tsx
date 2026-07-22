@@ -105,6 +105,16 @@ const GroupEditorPage = lazy(() =>
     default: m.GroupEditorPage,
   })),
 );
+const InsurersListPage = lazy(() =>
+  import('../features/admin/pages/InsurersListPage').then((m) => ({
+    default: m.InsurersListPage,
+  })),
+);
+const InsurerEditorPage = lazy(() =>
+  import('../features/admin/pages/InsurerEditorPage').then((m) => ({
+    default: m.InsurerEditorPage,
+  })),
+);
 const BatchDetailPage = lazy(() =>
   import('../features/call-center/pages/BatchDetailPage').then((m) => ({
     default: m.BatchDetailPage,
@@ -314,6 +324,9 @@ export const router = createBrowserRouter([
                   { path: 'admin/groups', element: lazyEl(GroupsListPage) },
                   { path: 'admin/groups/new', element: lazyEl(GroupEditorPage) },
                   { path: 'admin/groups/:id', element: lazyEl(GroupEditorPage) },
+                  { path: 'admin/insurers', element: lazyEl(InsurersListPage) },
+                  { path: 'admin/insurers/new', element: lazyEl(InsurerEditorPage) },
+                  { path: 'admin/insurers/:id', element: lazyEl(InsurerEditorPage) },
                 ],
               },
               {
