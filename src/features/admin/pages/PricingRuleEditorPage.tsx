@@ -94,6 +94,17 @@ export function PricingRuleEditorPage() {
           const ins = m.insurers.find((x) => x.id === qsInsurer);
           if (ins) setName(`${ins.name} — base`);
         }
+        // "Copy pricing from" (Insurers editor): start from an existing rule's
+        // values instead of a blank config. A stale/bad id just starts blank.
+        const copyFrom = searchParams.get('copyFrom');
+        if (copyFrom) {
+          try {
+            const src = await pricingRulesApi.getRule(copyFrom);
+            if (!cancelled) setConfig(src.config);
+          } catch {
+            /* start blank */
+          }
+        }
       }
     };
 

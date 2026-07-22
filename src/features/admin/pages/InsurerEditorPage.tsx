@@ -7,10 +7,18 @@ import { Checkbox } from '../../../components/ui/Checkbox';
 import { COUNTRIES } from '../../../lib/locations';
 import {
   insurersApi,
+  pricingRulesApi,
   type CreateInsurerInput,
   type InsurerDetail,
+  type PricingRuleSummary,
 } from '../api/pricingRules.api';
 import type { ApiErrorResponse } from '../../../types/api.types';
+
+const SCOPE_LABEL: Record<string, string> = {
+  INSURER: 'All shops',
+  SHOP_GROUP: 'Shop group',
+  SHOP_LOCATION: 'One shop',
+};
 
 /** Suggest a code from the name: UPPER, non-alphanumerics → dashes, trimmed.
  *  The backend re-normalizes (trim+UPPER) so this is only a friendly default. */
@@ -40,6 +48,9 @@ export function InsurerEditorPage() {
   const [country, setCountry] = useState('');
   const [active, setActive] = useState(true);
   const [detail, setDetail] = useState<InsurerDetail | null>(null);
+  const [insurerRules, setInsurerRules] = useState<PricingRuleSummary[]>([]);
+  const [templates, setTemplates] = useState<PricingRuleSummary[]>([]);
+  const [copyFromId, setCopyFromId] = useState('');
 
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
@@ -51,15 +62,21 @@ export function InsurerEditorPage() {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    insurersApi
-      .get(id)
-      .then((i) => {
+    Promise.all([
+      insurersApi.get(id),
+      pricingRulesApi.listRules({ insurerId: id }),
+      pricingRulesApi.listRules({ scope: 'INSURER' }),
+    ])
+      .then(([i, own, bases]) => {
         if (cancelled) return;
         setDetail(i);
         setCode(i.code);
         setName(i.name);
         setCountry(i.country ?? '');
         setActive(i.active);
+        setInsurerRules(own);
+        // "Copy pricing from" templates: OTHER carriers' active base rules.
+        setTemplates(bases.filter((r) => r.active && !r.parentId && r.insurer?.id !== id));
       })
       .catch((err: ApiErrorResponse | undefined) => !cancelled && setError(err?.message ?? 'Failed to load.'))
       .finally(() => !cancelled && setLoading(false));
@@ -79,15 +96,18 @@ export function InsurerEditorPage() {
       if (isEdit && id) {
         // '' → null clears the country on update ('' would be dropped as undefined)
         await insurersApi.update(id, { code: code.trim(), name: name.trim(), country: country.trim() || null, active });
+        navigate('/call-center/admin/insurers');
       } else {
         const body: CreateInsurerInput = {
           code: code.trim(),
           name: name.trim(),
           country: country.trim() || undefined,
         };
-        await insurersApi.create(body);
+        const created = await insurersApi.create(body);
+        // Land on the editor: setting the default price rule is the natural next
+        // step for a new carrier, so put it right in front of the admin.
+        navigate(`/call-center/admin/insurers/${created.id}`);
       }
-      navigate('/call-center/admin/insurers');
     } catch (err) {
       setError((err as ApiErrorResponse)?.message ?? 'Save failed.');
       setSaving(false);
@@ -211,7 +231,61 @@ export function InsurerEditorPage() {
               >
                 Create default rule
               </Button>
+              {templates.length > 0 && (
+                <div className="flex items-end gap-2">
+                  <div className="flex-1">
+                    <Select
+                      label="Or copy pricing from an existing carrier"
+                      value={copyFromId}
+                      onChange={(e) => setCopyFromId(e.target.value)}
+                      helperText="Starts the new rule pre-filled with that carrier's values — adjust and save."
+                    >
+                      <option value="">— choose a rule to copy —</option>
+                      {templates.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.insurer ? `${t.insurer.name} — ` : ''}{t.name} (v{t.version})
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <Button
+                    variant="outline"
+                    disabled={!copyFromId}
+                    onClick={() =>
+                      navigate(
+                        `/call-center/admin/pricing-rules/new?scope=INSURER&insurerId=${id}&copyFrom=${copyFromId}`,
+                      )
+                    }
+                  >
+                    Copy
+                  </Button>
+                </div>
+              )}
             </>
+          )}
+
+          {insurerRules.length > 0 && (
+            <div className="border-t border-border pt-3">
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                All rules for this carrier
+              </p>
+              <ul className="space-y-1">
+                {insurerRules.map((r) => (
+                  <li key={r.id} className="flex items-baseline gap-2">
+                    <button
+                      onClick={() => navigate(`/call-center/admin/pricing-rules/${r.id}`)}
+                      className="text-sm text-primary hover:underline"
+                    >
+                      {r.name}
+                    </button>
+                    <span className="text-xs text-muted-foreground">
+                      {SCOPE_LABEL[r.scope] ?? r.scope} · v{r.version}
+                      {r.active ? '' : ' · inactive'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </section>
       )}
