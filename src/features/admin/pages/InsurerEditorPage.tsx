@@ -17,10 +17,13 @@ import {
 } from '../api/pricingRules.api';
 import type { ApiErrorResponse } from '../../../types/api.types';
 
+// Akash's vocabulary (2026-07-21): the carrier-wide rule is its BASE; group/shop
+// rules are EXCEPTIONS ("a shop that doesn't have any other exception price
+// rules will use that default price rule").
 const SCOPE_LABEL: Record<string, string> = {
-  INSURER: 'All shops',
-  SHOP_GROUP: 'Shop group',
-  SHOP_LOCATION: 'One shop',
+  INSURER: 'Base — all shops',
+  SHOP_GROUP: 'Exception — shop group',
+  SHOP_LOCATION: 'Exception — one shop',
 };
 
 type ContactState = Record<keyof InsurerContact, string>;
@@ -356,7 +359,10 @@ export function InsurerEditorPage() {
             </div>
           )}
 
-          {!dr && (
+          {/* Always offered — Akash's quarterly flow: the carrier sends new
+              pricing → create a new rule (e.g. "BCAA 1st August") → the newest
+              active rule becomes the default the resolver picks. */}
+          <div className="flex items-center gap-3">
             <Button
               variant="outline"
               size="sm"
@@ -364,9 +370,12 @@ export function InsurerEditorPage() {
                 navigate(`/call-center/admin/pricing-rules/new?scope=INSURER&insurerId=${id}`)
               }
             >
-              Create a new rule from scratch
+              Create a new rule for this carrier
             </Button>
-          )}
+            <span className="text-xs text-muted-foreground">
+              e.g. when the carrier sends updated pricing — the new rule becomes the default.
+            </span>
+          </div>
 
           {insurerRules.length > 0 && (
             <div className="border-t border-border pt-3">

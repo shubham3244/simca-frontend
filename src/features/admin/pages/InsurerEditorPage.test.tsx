@@ -161,6 +161,18 @@ describe('InsurerEditorPage (edit)', () => {
 
     await waitFor(() => expect(screen.getByText(/all rules for this carrier/i)).toBeInTheDocument());
     expect(screen.getByText('BCAA — Novus group')).toBeInTheDocument();
-    expect(screen.getByText(/shop group · v1/i)).toBeInTheDocument();
+    // Akash's vocabulary: base vs exception
+    expect(screen.getByText(/exception — shop group · v1/i)).toBeInTheDocument();
+    expect(screen.getByText(/base — all shops · v2/i)).toBeInTheDocument();
+  });
+
+  it('always offers "create a new rule" — even when a default exists (quarterly update flow)', async () => {
+    api.get.mockResolvedValue(detail({})); // default rule PRESENT
+    renderWithProviders(ui, { initialEntries: ['/call-center/admin/insurers/i1'] });
+    await waitFor(() => expect(screen.getByText('BCAA base')).toBeInTheDocument());
+
+    const btn = screen.getByRole('button', { name: /create a new rule for this carrier/i });
+    fireEvent.click(btn);
+    await waitFor(() => expect(screen.getByText('rule-editor-probe')).toBeInTheDocument());
   });
 });
