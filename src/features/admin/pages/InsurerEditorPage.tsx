@@ -6,6 +6,7 @@ import { Select } from '../../../components/ui/Select';
 import { Checkbox } from '../../../components/ui/Checkbox';
 import { Textarea } from '../../../components/ui/Textarea';
 import { COUNTRIES } from '../../../lib/locations';
+import { formatDate } from '../../../utils/format';
 import {
   insurersApi,
   pricingRulesApi,
@@ -337,7 +338,8 @@ export function InsurerEditorPage() {
                     <optgroup label="This carrier's rules">
                       {ownBases.map((r) => (
                         <option key={r.id} value={r.id}>
-                          {r.name} (v{r.version}{r.active ? '' : ', inactive'})
+                          {/* date keeps same-named versions tellable apart */}
+                          {r.name} (v{r.version}{r.active ? '' : ', inactive'} · {formatDate(r.updatedAt)})
                         </option>
                       ))}
                     </optgroup>
@@ -346,7 +348,9 @@ export function InsurerEditorPage() {
                     <optgroup label="Copy from another carrier">
                       {otherBases.map((r) => (
                         <option key={r.id} value={r.id}>
-                          {r.insurer ? `${r.insurer.name} — ` : ''}{r.name} (v{r.version})
+                          {/* skip the carrier prefix when the rule name already starts with it */}
+                          {r.insurer && !r.name.startsWith(r.insurer.name) ? `${r.insurer.name} — ` : ''}
+                          {r.name} (v{r.version} · {formatDate(r.updatedAt)})
                         </option>
                       ))}
                     </optgroup>
@@ -393,7 +397,7 @@ export function InsurerEditorPage() {
                     </button>
                     <span className="text-xs text-muted-foreground">
                       {SCOPE_LABEL[r.scope] ?? r.scope} · v{r.version}
-                      {r.active ? '' : ' · inactive'}
+                      {r.active ? '' : ' · inactive'} · updated {formatDate(r.updatedAt)}
                     </span>
                   </li>
                 ))}

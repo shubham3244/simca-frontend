@@ -137,7 +137,8 @@ describe('InsurerEditorPage (edit)', () => {
 
     await waitFor(() => expect(screen.getByText(/no default rule yet/i)).toBeInTheDocument());
     const select = screen.getByLabelText(/assign a price rule/i);
-    expect(screen.getByText('Peel Mutual — Peel base (v2)')).toBeInTheDocument();
+    // carrier prefix + name + version + updated date (differentiates same names)
+    expect(screen.getByText(/Peel Mutual — Peel base \(v2 · \d{2}\/\d{2}\/\d{4}\)/)).toBeInTheDocument();
     expect(screen.queryByText(/Peel child/)).not.toBeInTheDocument();
 
     fireEvent.change(select, { target: { value: 'rPeel' } });
