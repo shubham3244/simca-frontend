@@ -87,13 +87,25 @@ describe('InsurerEditorPage (new)', () => {
     api.setDefaultRule.mockResolvedValue(detail({ id: 'iNew' }));
     renderWithProviders(ui, { initialEntries: ['/call-center/admin/insurers/new'] });
 
-    await waitFor(() => expect(screen.getByLabelText(/start from an existing carrier/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText(/how should this carrier get its pricing/i)).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Peel Mutual' } });
-    fireEvent.change(screen.getByLabelText(/start from an existing carrier/i), { target: { value: 'rPeel' } });
+    fireEvent.change(screen.getByLabelText(/how should this carrier get its pricing/i), { target: { value: 'rPeel' } });
     fireEvent.click(screen.getByRole('button', { name: /create insurer/i }));
 
     await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(api.setDefaultRule).toHaveBeenCalledWith('iNew', 'rPeel'));
+  });
+
+  it('"create a new rule from scratch" goes straight to the rule editor after create', async () => {
+    renderWithProviders(ui, { initialEntries: ['/call-center/admin/insurers/new'] });
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Peel Mutual' } });
+    fireEvent.change(screen.getByLabelText(/how should this carrier get its pricing/i), { target: { value: '__NEW__' } });
+    fireEvent.click(screen.getByRole('button', { name: /create insurer/i }));
+
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByText('rule-editor-probe')).toBeInTheDocument());
+    expect(api.setDefaultRule).not.toHaveBeenCalled();
   });
 
   it('blocks save until code + name are filled', async () => {

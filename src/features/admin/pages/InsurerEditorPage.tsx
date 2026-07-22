@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
@@ -26,6 +27,10 @@ const SCOPE_LABEL: Record<string, string> = {
   SHOP_GROUP: 'Exception — shop group',
   SHOP_LOCATION: 'Exception — one shop',
 };
+
+/** Sentinel option in the create-form rule picker: author a brand-new rule
+ *  right after the insurer is created (opens the rule editor pre-scoped). */
+const NEW_RULE = '__NEW__';
 
 type ContactState = Record<keyof InsurerContact, string>;
 const EMPTY_CONTACT: ContactState = {
@@ -138,6 +143,7 @@ export function InsurerEditorPage() {
       const fresh = await insurersApi.setDefaultRule(id, assignId);
       setDetail(fresh);
       setAssignId('');
+      toast.success(`Default rule assigned${fresh.defaultRule ? `: ${fresh.defaultRule.name}` : ''}`);
       // the assign may have created/re-activated rules — refresh both lists
       const [own, bases] = await Promise.all([
         pricingRulesApi.listRules({ insurerId: id }),
@@ -188,6 +194,15 @@ export function InsurerEditorPage() {
           ...(contactPayload(false) as Partial<Record<keyof InsurerContact, string>>),
         };
         const created = await insurersApi.create(body);
+        if (assignId === NEW_RULE) {
+          // "Create a new rule from scratch" — go straight to the rule editor,
+          // pre-scoped to the freshly created carrier.
+          toast.success('Insurer created — now set up its price rule');
+          navigate(`/call-center/admin/pricing-rules/new?scope=INSURER&insurerId=${created.id}`);
+          setAssignId('');
+          setSaving(false);
+          return;
+        }
         if (assignId) {
           // The admin picked a default rule on the create form — assign it in
           // the same step (failure degrades to the editor's "None yet" state).
@@ -198,6 +213,7 @@ export function InsurerEditorPage() {
           }
           setAssignId('');
         }
+        toast.success('Insurer created');
         // Land on the editor. NOTE: /new and /:id render this same component, so
         // React KEEPS the instance across this navigate — reset saving or the
         // edit page's Save button spins forever (bug seen in manual testing).
@@ -237,7 +253,7 @@ export function InsurerEditorPage() {
           ← Back to insurers
         </button>
         <h1 className="mt-2 text-xl font-semibold text-foreground">
-          {isEdit ? 'Edit insurer' : 'New insurer'}
+          {isEdit ? name || 'Edit insurer' : 'New insurer'}
         </h1>
       </header>
 
@@ -415,24 +431,29 @@ export function InsurerEditorPage() {
 
       {/* Create mode: pick the default rule up front — it's assigned right after
           the insurer is created (one step, no hunting for the section later). */}
-      {!isEdit && otherBases.length > 0 && (
+      {!isEdit && (
         <section className="space-y-3 rounded-lg border border-border bg-card p-5">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
             Default price rule (optional)
           </h2>
           <Select
-            label="Start from an existing carrier's pricing"
+            label="How should this carrier get its pricing?"
             value={assignId}
             onChange={(e) => setAssignId(e.target.value)}
-            helperText="Assigned as this carrier's default right after you create it — adjust anytime."
+            helperText="Applied right after you create the insurer — adjust anytime."
           >
             <option value="">— none yet (assign later) —</option>
-            {otherBases.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.insurer && !r.name.startsWith(r.insurer.name) ? `${r.insurer.name} — ` : ''}
-                {r.name} (v{r.version} · {formatDate(r.updatedAt)})
-              </option>
-            ))}
+            <option value={NEW_RULE}>Create a new rule from scratch (opens the rule editor next)</option>
+            {otherBases.length > 0 && (
+              <optgroup label="Copy from an existing carrier">
+                {otherBases.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.insurer && !r.name.startsWith(r.insurer.name) ? `${r.insurer.name} — ` : ''}
+                    {r.name} (v{r.version} · {formatDate(r.updatedAt)})
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </Select>
         </section>
       )}
