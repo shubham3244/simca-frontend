@@ -51,7 +51,7 @@ export function InsurersListPage() {
 
       {!loading && !error && (
         <div className="overflow-x-auto rounded-lg border border-border">
-          <table className="w-full min-w-[860px] text-left text-sm">
+          <table className="w-full min-w-[800px] text-left text-sm">
             <thead className="bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
                 <th className="px-4 py-3 font-medium">Insurer</th>
@@ -63,9 +63,6 @@ export function InsurersListPage() {
                 <th className="px-4 py-3 font-medium" title="Pricing rules keyed to this carrier (base + group/shop exceptions)">
                   Rules
                 </th>
-                <th className="px-4 py-3 font-medium" title="Claims billed to this carrier">
-                  Claims
-                </th>
                 <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium text-right">Actions</th>
               </tr>
@@ -73,7 +70,7 @@ export function InsurersListPage() {
             <tbody className="divide-y divide-border">
               {insurers.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
                     No insurers yet.
                   </td>
                 </tr>
@@ -111,7 +108,6 @@ export function InsurersListPage() {
                     )}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">{i.ruleCount}</td>
-                  <td className="px-4 py-3 text-muted-foreground">{i.claimCount}</td>
                   <td className="px-4 py-3">
                     <span
                       className={
