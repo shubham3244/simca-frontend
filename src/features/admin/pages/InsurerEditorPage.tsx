@@ -1,16 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { Checkbox } from '../../../components/ui/Checkbox';
+import { Textarea } from '../../../components/ui/Textarea';
 import { COUNTRIES } from '../../../lib/locations';
 import {
   insurersApi,
   pricingRulesApi,
   type CreateInsurerInput,
+  type InsurerContact,
   type InsurerDetail,
   type PricingRuleSummary,
+  type UpdateInsurerInput,
 } from '../api/pricingRules.api';
 import type { ApiErrorResponse } from '../../../types/api.types';
 
@@ -18,6 +21,12 @@ const SCOPE_LABEL: Record<string, string> = {
   INSURER: 'All shops',
   SHOP_GROUP: 'Shop group',
   SHOP_LOCATION: 'One shop',
+};
+
+type ContactState = Record<keyof InsurerContact, string>;
+const EMPTY_CONTACT: ContactState = {
+  carrierNumber: '', phone: '', billingEmail: '', contactName: '', contactPhone: '',
+  address1: '', address2: '', city: '', province: '', postalCode: '', note: '',
 };
 
 /** Suggest a code from the name: UPPER, non-alphanumerics → dashes, trimmed.
@@ -33,9 +42,11 @@ function deriveCode(name: string): string {
 
 /**
  * Create / edit an insurer (carrier). The `code` must match the carrier label used
- * on claims — that's the bridge the pricing resolver uses to find this insurer's
- * rules. The default-rule section links OUT to the price-rule editor (we don't
- * rebuild the config editor here) so an admin can create/inspect the carrier base.
+ * on claims — that's the bridge the pricing resolver uses to find this carrier's
+ * rules. The default-rule section implements Akash's flow (2026-07-21): open an
+ * insurer → ASSIGN a price rule → that becomes its default (another carrier's
+ * base is cloned in, since rules are per-carrier). Contact/billing fields mirror
+ * GlassBooking's "Insurer infos".
  */
 export function InsurerEditorPage() {
   const { id } = useParams<{ id: string }>();
@@ -47,15 +58,20 @@ export function InsurerEditorPage() {
   const [name, setName] = useState('');
   const [country, setCountry] = useState('');
   const [active, setActive] = useState(true);
+  const [contact, setContact] = useState<ContactState>(EMPTY_CONTACT);
   const [detail, setDetail] = useState<InsurerDetail | null>(null);
   const [insurerRules, setInsurerRules] = useState<PricingRuleSummary[]>([]);
-  const [templates, setTemplates] = useState<PricingRuleSummary[]>([]);
-  const [copyFromId, setCopyFromId] = useState('');
+  const [baseRules, setBaseRules] = useState<PricingRuleSummary[]>([]);
+  const [assignId, setAssignId] = useState('');
 
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
+  const [assigning, setAssigning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  const setC = (k: keyof InsurerContact) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    setContact((c) => ({ ...c, [k]: e.target.value }));
 
   useEffect(() => {
     if (!isEdit || !id) return;
@@ -74,9 +90,11 @@ export function InsurerEditorPage() {
         setName(i.name);
         setCountry(i.country ?? '');
         setActive(i.active);
+        setContact(Object.fromEntries(
+          (Object.keys(EMPTY_CONTACT) as Array<keyof InsurerContact>).map((k) => [k, i[k] ?? '']),
+        ) as ContactState);
         setInsurerRules(own);
-        // "Copy pricing from" templates: OTHER carriers' active base rules.
-        setTemplates(bases.filter((r) => r.active && !r.parentId && r.insurer?.id !== id));
+        setBaseRules(bases);
       })
       .catch((err: ApiErrorResponse | undefined) => !cancelled && setError(err?.message ?? 'Failed to load.'))
       .finally(() => !cancelled && setLoading(false));
@@ -84,6 +102,49 @@ export function InsurerEditorPage() {
       cancelled = true;
     };
   }, [id, isEdit]);
+
+  // Assignable rules: this carrier's own carrier-wide rules, then other
+  // carriers' active BASE rules (child rules excluded — a child's config alone
+  // is partial, the backend rejects them for cross-carrier assign).
+  const ownBases = useMemo(
+    () => baseRules.filter((r) => r.insurer?.id === id),
+    [baseRules, id],
+  );
+  const otherBases = useMemo(
+    () => baseRules.filter((r) => r.insurer?.id !== id && r.active && !r.parentId),
+    [baseRules, id],
+  );
+
+  async function onAssign() {
+    if (!id || !assignId) return;
+    setAssigning(true);
+    setError(null);
+    try {
+      const fresh = await insurersApi.setDefaultRule(id, assignId);
+      setDetail(fresh);
+      setAssignId('');
+      // the assign may have created/re-activated rules — refresh both lists
+      const [own, bases] = await Promise.all([
+        pricingRulesApi.listRules({ insurerId: id }),
+        pricingRulesApi.listRules({ scope: 'INSURER' }),
+      ]);
+      setInsurerRules(own);
+      setBaseRules(bases);
+    } catch (err) {
+      setError((err as ApiErrorResponse)?.message ?? 'Assign failed.');
+    } finally {
+      setAssigning(false);
+    }
+  }
+
+  function contactPayload(clearWithNull: boolean): Partial<Record<keyof InsurerContact, string | null>> {
+    return Object.fromEntries(
+      (Object.keys(EMPTY_CONTACT) as Array<keyof InsurerContact>).map((k) => [
+        k,
+        contact[k].trim() || (clearWithNull ? null : undefined),
+      ]),
+    );
+  }
 
   async function onSave() {
     setError(null);
@@ -94,18 +155,26 @@ export function InsurerEditorPage() {
     setSaving(true);
     try {
       if (isEdit && id) {
-        // '' → null clears the country on update ('' would be dropped as undefined)
-        await insurersApi.update(id, { code: code.trim(), name: name.trim(), country: country.trim() || null, active });
+        // '' → null clears a field on update ('' would be dropped as undefined)
+        const body: UpdateInsurerInput = {
+          code: code.trim(),
+          name: name.trim(),
+          country: country.trim() || null,
+          active,
+          ...contactPayload(true),
+        };
+        await insurersApi.update(id, body);
         navigate('/call-center/admin/insurers');
       } else {
         const body: CreateInsurerInput = {
           code: code.trim(),
           name: name.trim(),
           country: country.trim() || undefined,
+          ...(contactPayload(false) as Partial<Record<keyof InsurerContact, string>>),
         };
         const created = await insurersApi.create(body);
-        // Land on the editor: setting the default price rule is the natural next
-        // step for a new carrier, so put it right in front of the admin.
+        // Land on the editor: assigning the default price rule is the natural
+        // next step for a new carrier, so put it right in front of the admin.
         navigate(`/call-center/admin/insurers/${created.id}`);
       }
     } catch (err) {
@@ -150,6 +219,9 @@ export function InsurerEditorPage() {
       )}
 
       <section className="space-y-4 rounded-lg border border-border bg-card p-5">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          Insurer info
+        </h2>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
             label="Name"
@@ -172,6 +244,13 @@ export function InsurerEditorPage() {
                 : 'Auto-filled from the name. Must match the carrier name used on claims.'
             }
           />
+          <Input
+            label="Carrier number (optional)"
+            value={contact.carrierNumber}
+            onChange={setC('carrierNumber')}
+            placeholder="e.g. 8095991"
+            helperText="Industry carrier ID — used on invoices/exports."
+          />
           <Select label="Country (optional)" value={country} onChange={(e) => setCountry(e.target.value)}>
             <option value="">—</option>
             {COUNTRIES.map((c) => (
@@ -180,6 +259,26 @@ export function InsurerEditorPage() {
           </Select>
         </div>
         {isEdit && <Checkbox label="Active" checked={active} onChange={(e) => setActive(e.target.checked)} />}
+      </section>
+
+      <section className="space-y-4 rounded-lg border border-border bg-card p-5">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          Contact & billing (optional)
+        </h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Input label="Billing email" type="email" value={contact.billingEmail} onChange={setC('billingEmail')}
+            placeholder="billing@carrier.com" helperText="Where this carrier receives invoices." />
+          <Input label="Main telephone" value={contact.phone} onChange={setC('phone')} placeholder="e.g. 555-555-5555" />
+          <Input label="Contact person" value={contact.contactName} onChange={setC('contactName')} />
+          <Input label="Contact phone" value={contact.contactPhone} onChange={setC('contactPhone')} />
+          <Input label="Address 1" value={contact.address1} onChange={setC('address1')} />
+          <Input label="Address 2" value={contact.address2} onChange={setC('address2')} />
+          <Input label="City" value={contact.city} onChange={setC('city')} />
+          <Input label="Province / State" value={contact.province} onChange={setC('province')} />
+          <Input label="Postal code" value={contact.postalCode} onChange={setC('postalCode')} />
+        </div>
+        <Textarea label="Carrier note" value={contact.note} onChange={setC('note')} rows={3}
+          placeholder="Internal notes about this carrier…" />
       </section>
 
       {isEdit && (
@@ -200,68 +299,73 @@ export function InsurerEditorPage() {
           </div>
 
           {dr ? (
-            <>
-              <p className="text-sm text-foreground">
-                {dr.name} <span className="text-xs text-muted-foreground">v{dr.version}</span>
-              </p>
-              {!dr.complete && (
-                <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-700">
-                  This base rule is incomplete — some fields required to price a claim on its own are
-                  missing. Open the rule to fill them in, or claims for this carrier may fail to price.
-                </p>
-              )}
-              {detail && detail.activeRuleCount > 1 && (
-                <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-700">
-                  {detail.activeRuleCount} active carrier-wide rules exist for this insurer — the highest
-                  version wins. Deactivate the older ones to avoid confusion.
-                </p>
-              )}
-            </>
+            <p className="text-sm text-foreground">
+              {dr.name} <span className="text-xs text-muted-foreground">v{dr.version}</span>
+            </p>
           ) : (
-            <>
-              <p className="text-sm text-muted-foreground">
-                No default rule yet. Claims for this carrier can't price until one exists.
-              </p>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  navigate(`/call-center/admin/pricing-rules/new?scope=INSURER&insurerId=${id}`)
-                }
-              >
-                Create default rule
-              </Button>
-              {templates.length > 0 && (
-                <div className="flex items-end gap-2">
-                  <div className="flex-1">
-                    <Select
-                      label="Or copy pricing from an existing carrier"
-                      value={copyFromId}
-                      onChange={(e) => setCopyFromId(e.target.value)}
-                      helperText="Starts the new rule pre-filled with that carrier's values — adjust and save."
-                    >
-                      <option value="">— choose a rule to copy —</option>
-                      {templates.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.insurer ? `${t.insurer.name} — ` : ''}{t.name} (v{t.version})
+            <p className="text-sm text-muted-foreground">
+              No default rule yet. Claims for this carrier can't price until one is assigned.
+            </p>
+          )}
+          {dr && !dr.complete && (
+            <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-700">
+              This base rule is incomplete — some fields required to price a claim on its own are
+              missing. Open the rule to fill them in, or claims for this carrier may fail to price.
+            </p>
+          )}
+          {detail && detail.activeRuleCount > 1 && (
+            <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-700">
+              {detail.activeRuleCount} active carrier-wide rules exist for this insurer — the highest
+              version wins. Assigning below deactivates the others.
+            </p>
+          )}
+
+          {(ownBases.length > 0 || otherBases.length > 0) && (
+            <div className="flex items-end gap-2">
+              <div className="flex-1">
+                <Select
+                  label={dr ? 'Assign a different rule' : 'Assign a price rule'}
+                  value={assignId}
+                  onChange={(e) => setAssignId(e.target.value)}
+                  helperText="Picking another carrier's rule copies its pricing in as this carrier's own default."
+                >
+                  <option value="">— choose a rule —</option>
+                  {ownBases.length > 0 && (
+                    <optgroup label="This carrier's rules">
+                      {ownBases.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name} (v{r.version}{r.active ? '' : ', inactive'})
                         </option>
                       ))}
-                    </Select>
-                  </div>
-                  <Button
-                    variant="outline"
-                    disabled={!copyFromId}
-                    onClick={() =>
-                      navigate(
-                        `/call-center/admin/pricing-rules/new?scope=INSURER&insurerId=${id}&copyFrom=${copyFromId}`,
-                      )
-                    }
-                  >
-                    Copy
-                  </Button>
-                </div>
-              )}
-            </>
+                    </optgroup>
+                  )}
+                  {otherBases.length > 0 && (
+                    <optgroup label="Copy from another carrier">
+                      {otherBases.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.insurer ? `${r.insurer.name} — ` : ''}{r.name} (v{r.version})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </Select>
+              </div>
+              <Button variant="outline" disabled={!assignId} isLoading={assigning} onClick={onAssign}>
+                Assign
+              </Button>
+            </div>
+          )}
+
+          {!dr && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                navigate(`/call-center/admin/pricing-rules/new?scope=INSURER&insurerId=${id}`)
+              }
+            >
+              Create a new rule from scratch
+            </Button>
           )}
 
           {insurerRules.length > 0 && (

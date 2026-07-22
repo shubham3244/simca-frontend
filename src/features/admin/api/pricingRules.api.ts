@@ -221,7 +221,31 @@ export const pricingRulesApi = {
 
 // ── Insurers (carriers) ─────────────────────────────────────────────────────
 
-export interface InsurerSummary {
+/** The insurer's default rule — the base layer the pricing resolver picks. */
+export interface DefaultRuleRef {
+  id: string;
+  name: string;
+  version: number;
+  /** True when the config has every field needed to price a claim on its own. */
+  complete: boolean;
+}
+
+/** Optional carrier identity/contact block (GB "Insurer infos" parity). */
+export interface InsurerContact {
+  carrierNumber: string | null;
+  phone: string | null;
+  billingEmail: string | null;
+  contactName: string | null;
+  contactPhone: string | null;
+  address1: string | null;
+  address2: string | null;
+  city: string | null;
+  province: string | null;
+  postalCode: string | null;
+  note: string | null;
+}
+
+export interface InsurerSummary extends InsurerContact {
   id: string;
   code: string;
   name: string;
@@ -233,32 +257,24 @@ export interface InsurerSummary {
   claimCount: number;
   /** Whether an INSURER-scope base (default) rule exists for this insurer. */
   hasDefaultRule: boolean;
+  /** Which rule prices this carrier (null = none yet). */
+  defaultRule: DefaultRuleRef | null;
   createdAt: string;
 }
 
-/** The insurer's default rule — the base layer the pricing resolver picks. */
-export interface DefaultRuleRef {
-  id: string;
-  name: string;
-  version: number;
-  /** True when the config has every field needed to price a claim on its own. */
-  complete: boolean;
-}
-
 export interface InsurerDetail extends InsurerSummary {
-  defaultRule: DefaultRuleRef | null;
   /** Count of active INSURER-scope rules; >1 means the highest version wins. */
   activeRuleCount: number;
 }
 
-export interface CreateInsurerInput {
+export interface CreateInsurerInput extends Partial<Record<keyof InsurerContact, string>> {
   code: string;
   name: string;
   country?: string;
   active?: boolean;
 }
 
-export interface UpdateInsurerInput {
+export interface UpdateInsurerInput extends Partial<Record<keyof InsurerContact, string | null>> {
   code?: string;
   name?: string;
   /** A country code, or null to clear it. */
@@ -293,5 +309,11 @@ export const insurersApi = {
 
   async remove(id: string): Promise<void> {
     await apiClient.delete<void>(`/insurers/${id}`);
+  },
+
+  /** Assign a rule as the insurer's default (another carrier's base is cloned in). */
+  async setDefaultRule(id: string, ruleId: string): Promise<InsurerDetail> {
+    const env = await apiClient.put<Envelope<InsurerDetail>>(`/insurers/${id}/default-rule`, { ruleId });
+    return env.data;
   },
 };

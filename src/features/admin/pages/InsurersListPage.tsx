@@ -5,6 +5,12 @@ import { insurersApi, type InsurerSummary } from '../api/pricingRules.api';
 import { PencilIcon } from '../components/icons';
 import type { ApiErrorResponse } from '../../../types/api.types';
 
+/** "BC, CA" / "CA" / "—" — compact region cell like GB's Country + Province. */
+function region(i: InsurerSummary): string {
+  const parts = [i.province, i.country].filter(Boolean);
+  return parts.length ? parts.join(', ') : '—';
+}
+
 export function InsurersListPage() {
   const navigate = useNavigate();
   const [insurers, setInsurers] = useState<InsurerSummary[]>([]);
@@ -28,11 +34,11 @@ export function InsurersListPage() {
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
+        <div className="max-w-2xl">
           <h1 className="text-xl font-semibold text-foreground">Insurers</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             The carriers claims are billed to. Each insurer's <em>default rule</em> is its carrier-wide
-            base price rule — the numbers a claim uses before any group or shop override.
+            base price rule — so we always know which price rule is for which insurance company.
           </p>
         </div>
         <Button onClick={() => navigate('/call-center/admin/insurers/new')}>New insurer</Button>
@@ -45,13 +51,21 @@ export function InsurersListPage() {
 
       {!loading && !error && (
         <div className="overflow-x-auto rounded-lg border border-border">
-          <table className="w-full min-w-[620px] text-left text-sm">
+          <table className="w-full min-w-[860px] text-left text-sm">
             <thead className="bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
                 <th className="px-4 py-3 font-medium">Insurer</th>
-                <th className="px-4 py-3 font-medium">Default rule</th>
-                <th className="px-4 py-3 font-medium">Rules</th>
-                <th className="px-4 py-3 font-medium">Claims</th>
+                <th className="px-4 py-3 font-medium">Carrier #</th>
+                <th className="px-4 py-3 font-medium">Region</th>
+                <th className="px-4 py-3 font-medium" title="The carrier-wide base rule claims price with">
+                  Default price rule
+                </th>
+                <th className="px-4 py-3 font-medium" title="Pricing rules keyed to this carrier (base + group/shop exceptions)">
+                  Rules
+                </th>
+                <th className="px-4 py-3 font-medium" title="Claims billed to this carrier">
+                  Claims
+                </th>
                 <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium text-right">Actions</th>
               </tr>
@@ -59,7 +73,7 @@ export function InsurersListPage() {
             <tbody className="divide-y divide-border">
               {insurers.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
                     No insurers yet.
                   </td>
                 </tr>
@@ -74,12 +88,25 @@ export function InsurersListPage() {
                     {i.name}
                     <span className="ml-2 text-xs text-muted-foreground">{i.code}</span>
                   </td>
+                  <td className="px-4 py-3 text-muted-foreground">{i.carrierNumber ?? '—'}</td>
+                  <td className="px-4 py-3 text-muted-foreground">{region(i)}</td>
                   <td className="px-4 py-3">
-                    {i.hasDefaultRule ? (
-                      <span className="text-xs font-medium text-emerald-600">Set</span>
+                    {i.defaultRule ? (
+                      <span className="text-foreground">
+                        {i.defaultRule.name}
+                        <span className="ml-1 text-xs text-muted-foreground">v{i.defaultRule.version}</span>
+                        {!i.defaultRule.complete && (
+                          <span className="ml-2 rounded bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+                            Incomplete
+                          </span>
+                        )}
+                      </span>
                     ) : (
-                      <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-700">
-                        Not set
+                      <span
+                        className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-700"
+                        title="Open the insurer to assign one"
+                      >
+                        None — claims can't price
                       </span>
                     )}
                   </td>
