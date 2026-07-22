@@ -223,6 +223,20 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
   const mmgMode = (mmg?.mode as string) ?? '';
   const mmgAmount =
     mmgMode === 'FLOOR_DOLLARS' ? mmg?.amount : mmgMode === 'FLOOR_PCT_OF_LIST' ? mmg?.pct : undefined;
+  // Adhesive mode (Akash 2026-07-22): FLAT = kit table below; PER_TUBE = $ × tubes.
+  const adh = getPath(value, 'adhesive') as Record<string, unknown> | undefined;
+  const adhMode = (adh?.mode as string) ?? '';
+  const adhPerTube = adh?.perTube;
+  const adhOverridden = !!adh;
+  const inhAdh = parentAttached
+    ? (getPath(inherited, 'adhesive') as Record<string, unknown> | undefined)
+    : undefined;
+  const inhAdhLabel =
+    inhAdh?.mode === 'PER_TUBE'
+      ? `Per tube${inhAdh.perTube != null ? ` $${inhAdh.perTube}` : ''}`
+      : inhAdh?.mode === 'FLAT'
+        ? 'Flat (kit table)'
+        : null;
 
   // shorthand so the JSX below stays readable
   const N = (label: string, path: string, hint?: string) => (
@@ -335,7 +349,52 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
         </div>
       </Section>
 
-      <Section title="Adhesive kit pricing ($ flat by tube count)">
+      <Section title="Adhesive pricing">
+        <div className="mb-3 grid grid-cols-2 gap-3">
+          <Select
+            label="Adhesive mode"
+            value={adhMode}
+            className={adhOverridden ? OVERRIDE_CLS : undefined}
+            onChange={(e) => {
+              const m = e.target.value;
+              if (!m) return onChange(setPath(value, 'adhesive', undefined));
+              onChange(
+                setPath(
+                  value,
+                  'adhesive',
+                  m === 'PER_TUBE'
+                    ? { mode: 'PER_TUBE', perTube: numOrUndef(String(adhPerTube ?? '')) ?? 0 }
+                    : { mode: 'FLAT' },
+                ),
+              );
+            }}
+          >
+            <option value="">
+              {inhAdhLabel
+                ? `Inherited (${inhAdhLabel})`
+                : parentAttached
+                  ? `Inherited — ${NOT_IN_PARENT}`
+                  : 'Flat (kit table) — default'}
+            </option>
+            <option value="FLAT">Flat (kit table below)</option>
+            <option value="PER_TUBE">Per tube ($ × tubes)</option>
+          </Select>
+          <Input
+            label="Per-tube $"
+            type="number"
+            step="any"
+            disabled={adhMode !== 'PER_TUBE'}
+            className={adhOverridden ? OVERRIDE_CLS : undefined}
+            value={adhPerTube != null ? String(adhPerTube) : ''}
+            helperText="Amount = tubes × this rate"
+            onChange={(e) =>
+              onChange(setPath(value, 'adhesive', { mode: 'PER_TUBE', perTube: numOrUndef(e.target.value) ?? 0 }))
+            }
+          />
+        </div>
+        <p className="mb-2 text-xs text-muted-foreground">
+          Flat = one amount for the job from the kit table below (also the fallback when per-tube is unset).
+        </p>
         <Grid>
           {N('Kit — 1', 'kitFlatByHours/1')}
           {N('Kit — 1.5', 'kitFlatByHours/1.5')}

@@ -44,6 +44,32 @@ describe('RuleConfigForm', () => {
     expect(onChange).toHaveBeenCalledWith({ taxBreakdown: tax, glassDiscountPct: { oem: 5 } });
   });
 
+  describe('adhesive mode (PER_TUBE)', () => {
+    it('selecting Per tube + typing a rate writes { mode: PER_TUBE, perTube }', () => {
+      const onChange = vi.fn();
+      render(<RuleConfigForm value={{ adhesive: { mode: 'PER_TUBE', perTube: 0 } }} onChange={onChange} />);
+      fireEvent.change(screen.getByLabelText('Per-tube $'), { target: { value: '18' } });
+      expect(onChange).toHaveBeenCalledWith({ adhesive: { mode: 'PER_TUBE', perTube: 18 } });
+    });
+
+    it('selecting the mode from blank writes the object; clearing it deletes the key', () => {
+      const onChange = vi.fn();
+      render(<RuleConfigForm value={{}} onChange={onChange} />);
+      fireEvent.change(screen.getByLabelText('Adhesive mode'), { target: { value: 'PER_TUBE' } });
+      expect(onChange).toHaveBeenCalledWith({ adhesive: { mode: 'PER_TUBE', perTube: 0 } });
+
+      const onChange2 = vi.fn();
+      render(<RuleConfigForm value={{ adhesive: { mode: 'PER_TUBE', perTube: 18 } }} onChange={onChange2} />);
+      fireEvent.change(screen.getAllByLabelText('Adhesive mode')[1], { target: { value: '' } });
+      expect(onChange2).toHaveBeenCalledWith({});
+    });
+
+    it('per-tube input is disabled unless mode = PER_TUBE', () => {
+      render(<RuleConfigForm value={{}} onChange={vi.fn()} />);
+      expect(screen.getByLabelText('Per-tube $')).toBeDisabled();
+    });
+  });
+
   it('keeps focus while typing a multi-digit value (fields are not remounted each render)', async () => {
     const user = userEvent.setup();
     render(<Harness />);
