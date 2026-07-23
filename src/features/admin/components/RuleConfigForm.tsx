@@ -294,8 +294,8 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
             <option value="MULTIPLIER">Multiplier</option>
           </Select>
           {N('Flat labour charge', 'glassLabourFlat', 'Used when type = Flat')}
-          {N('Glass labour rate', 'glassLaborRate', '× hours when Multiplier')}
-          {N('Default hourly rate', 'defaultHourlyRate', 'Non-glass parts')}
+          {N('Glass labour rate', 'glassLaborRate', '× hours when Multiplier — not needed for Flat')}
+          {N('Default hourly rate', 'defaultHourlyRate', 'Non-glass parts (optional)')}
         </Grid>
         <p className="mt-4 mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
           Per-category labour rate
@@ -349,7 +349,7 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
         </div>
       </Section>
 
-      <Section title="Adhesive pricing">
+      <Section title="Adhesive pricing (NAGS AH)">
         <div className="mb-3 grid grid-cols-2 gap-3">
           <Select
             label="Adhesive mode"
@@ -398,7 +398,7 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
           />
         </div>
         <p className="mb-2 text-xs text-muted-foreground">
-          Flat = one amount for the job from the kit table below (also the fallback when per-tube is unset).
+          Flat = one amount for the job from the kit table below (also the fallback when per-tube is unset). Only Kit — 1 is required — sizes without a price charge the Kit — 1 amount.
         </p>
         <Grid>
           {N('Kit — 1', 'kitFlatByHours/1')}
@@ -410,17 +410,27 @@ export function RuleConfigForm({ value, onChange, inherited }: Props) {
       </Section>
 
       <Section title="Accessories (moulding, hardware, sensors)">
+        <p className="mb-3 text-xs text-muted-foreground">
+          All optional — a part with no configured price is flagged on the claim and the CSR enters
+          the amount there. NAGS codes: moulding = ML, fasteners/misc hardware = FA (part numbers
+          HML…/HFA…); rain sensor, gel pad, rain pad and clip are CSR-added custom lines with no
+          NAGS code of their own.
+        </p>
         <div className="space-y-4">
-          {M('Moulding pricing', 'moulding')}
-          {M('Hardware pricing', 'hardware')}
-          {M('Clip / clip kit', 'clip')}
-          {M('Rain sensor', 'rainSensor')}
-          {M('Gel pad', 'gelPad')}
-          {M('Rain pad', 'rainPad')}
+          {M('Moulding pricing — NAGS ML', 'moulding')}
+          {M('Hardware pricing — NAGS FA + misc', 'hardware')}
+          {M('Clip / clip kit — no NAGS code', 'clip')}
+          {M('Rain sensor — no NAGS code', 'rainSensor')}
+          {M('Gel pad — no NAGS code', 'gelPad')}
+          {M('Rain pad — no NAGS code', 'rainPad')}
         </div>
       </Section>
 
       <Section title="Chip & crack repair (flat rate)">
+        <p className="mb-3 text-xs text-muted-foreground">
+          Only #1 is required. Leave #2/#3 empty to charge the #1 rate for every repair — enter 0 to
+          make later repairs free (flat-per-job carriers).
+        </p>
         <Grid>
           {N('Chip #1 (WR-1)', 'repair/wr1')}
           {N('Chip #2 (WR-2)', 'repair/wr2')}

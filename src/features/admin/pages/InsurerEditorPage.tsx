@@ -115,6 +115,8 @@ export function InsurerEditorPage() {
         ) as ContactState);
         setInsurerRules(own);
         setBaseRules(bases);
+        // Akash: the dropdown should show the ASSIGNED default by default.
+        setAssignId(i.defaultRule?.id ?? '');
       })
       .catch((err: ApiErrorResponse | undefined) => !cancelled && setError(err?.message ?? 'Failed to load.'))
       .finally(() => !cancelled && setLoading(false));
@@ -144,7 +146,7 @@ export function InsurerEditorPage() {
     try {
       const fresh = await insurersApi.setDefaultRule(id, assignId);
       setDetail(fresh);
-      setAssignId('');
+      setAssignId(fresh.defaultRule?.id ?? '');
       toast.success(`Default rule assigned${fresh.defaultRule ? `: ${fresh.defaultRule.name}` : ''}`);
       // the assign may have created/re-activated rules — refresh both lists
       const [own, bases] = await Promise.all([
@@ -344,7 +346,13 @@ export function InsurerEditorPage() {
                   )}
                 </Select>
               </div>
-              <Button variant="outline" disabled={!assignId} isLoading={assigning} onClick={onAssign}>
+              <Button
+                variant="outline"
+                disabled={!assignId || assignId === dr?.id}
+                isLoading={assigning}
+                onClick={onAssign}
+                title={assignId && assignId === dr?.id ? 'Already the default' : undefined}
+              >
                 Assign
               </Button>
             </div>

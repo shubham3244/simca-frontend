@@ -179,6 +179,26 @@ describe('InsurerEditorPage (edit)', () => {
     await waitFor(() => expect(screen.getByText('BCAA Insurance — default')).toBeInTheDocument());
   });
 
+  it('preselects the assigned default in the dropdown and disables Assign until changed', async () => {
+    api.get.mockResolvedValue(detail({})); // default = r1
+    rulesApi.listRules.mockImplementation((params: { scope?: string; insurerId?: string }) =>
+      params?.scope === 'INSURER'
+        ? Promise.resolve([
+            ruleSummary({ id: 'r1', name: 'BCAA base', insurer: { id: 'i1', code: 'BCAA', name: 'BCAA Insurance' } }), // own base = the default
+            ruleSummary({ id: 'rPeel', name: 'Peel base' }),
+          ])
+        : Promise.resolve([]),
+    );
+    renderWithProviders(ui, { initialEntries: ['/call-center/admin/insurers/i1'] });
+
+    await waitFor(() => expect(screen.getByLabelText(/assign a different rule/i)).toHaveValue('r1'));
+    // selection == current default → nothing to assign
+    expect(screen.getByRole('button', { name: /^assign$/i })).toBeDisabled();
+    // switching to another rule re-enables it
+    fireEvent.change(screen.getByLabelText(/assign a different rule/i), { target: { value: 'rPeel' } });
+    expect(screen.getByRole('button', { name: /^assign$/i })).toBeEnabled();
+  });
+
   it("lists the carrier's existing rules with scope + version", async () => {
     api.get.mockResolvedValue(detail({}));
     rulesApi.listRules.mockImplementation((params: { scope?: string; insurerId?: string }) =>

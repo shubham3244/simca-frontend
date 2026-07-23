@@ -134,7 +134,7 @@ describe('RuleConfigForm', () => {
   it('maps a MoneySpec (moulding % off list) into the union shape', () => {
     const onChange = vi.fn();
     render(<RuleConfigForm value={{}} onChange={onChange} />);
-    fireEvent.change(screen.getByLabelText('Moulding pricing'), {
+    fireEvent.change(screen.getByLabelText(/^Moulding pricing/), {
       target: { value: 'PERCENT_OFF_LIST' },
     });
     expect(onChange).toHaveBeenCalledWith({ moulding: { mode: 'PERCENT_OFF_LIST', percentOff: 0 } });
@@ -143,7 +143,7 @@ describe('RuleConfigForm', () => {
   it('prices gel pad as its own field, separate from rain sensor', () => {
     const onChange = vi.fn();
     render(<RuleConfigForm value={{ rainSensor: { mode: 'FLAT', amount: 44 } }} onChange={onChange} />);
-    fireEvent.change(screen.getByLabelText('Gel pad'), { target: { value: 'FLAT' } });
+    fireEvent.change(screen.getByLabelText(/^Gel pad/), { target: { value: 'FLAT' } });
     // rainSensor untouched; gelPad added as a distinct key
     expect(onChange).toHaveBeenCalledWith({
       rainSensor: { mode: 'FLAT', amount: 44 },
