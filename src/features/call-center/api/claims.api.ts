@@ -154,7 +154,7 @@ interface BeClaimDetail {
      *  required (a non-CAL-NONE CALIBRATION line present on the claim). */
     lineType: string | null;
   }>;
-  labour: Array<{ id: string; label: string; amount: string }>;
+  labour: Array<{ id: string; label: string; amount: string; linkedToPartId: string | null }>;
   recommendedParts: Array<{
     id: string; partNumber: string; name: string;
     matchConfidencePercent: number;
@@ -248,8 +248,10 @@ function adaptClaimDetail(be: BeClaimDetail): ClaimDetail {
       lineType:     p.lineType ?? undefined,
     })),
     labour: (be.labour ?? []).map((l) => ({
-      label:  l.label,
-      amount: Number(l.amount),
+      id:             l.id,
+      label:          l.label,
+      amount:         Number(l.amount),
+      linkedToPartId: l.linkedToPartId ?? null,
     })),
     totalEstimate: Number(be.totalEstimate),
     invoice: (be.invoice as ClaimDetail['invoice']) ?? emptyInvoice(),
@@ -498,10 +500,19 @@ export const claimsApi = {
     return adaptClaimDetail(env.data);
   },
 
-  /** Remove a part line. No cascade — accessories linked to a removed glass row stay alive. */
+  /** Remove a part line. Removing a GLASS line cascades on the BE to its linked
+   *  accessories + labour (a standalone claim-level calibration is kept). */
   async removePart(idOrControlNo: string, partId: string): Promise<void> {
     await apiClient.delete(
       `/claims/${encodeURIComponent(idOrControlNo)}/parts/${encodeURIComponent(partId)}`,
+    );
+  },
+
+  /** Remove a labour line — used for manual/legacy labour not tied to a live
+   *  glass (glass-linked auto-labour is removed by removing its glass). */
+  async removeLabour(idOrControlNo: string, labourId: string): Promise<void> {
+    await apiClient.delete(
+      `/claims/${encodeURIComponent(idOrControlNo)}/labour/${encodeURIComponent(labourId)}`,
     );
   },
 

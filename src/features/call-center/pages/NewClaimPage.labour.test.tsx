@@ -40,7 +40,7 @@ describe('PartsAndInvoiceTab — labour rows in the parts list (legacy parity)',
 
   it('renders a labour line with its label + amount (mirrored to Shop & Carrier, $0 list)', () => {
     renderWithProviders(
-      <PartsAndInvoiceTab {...baseProps({ labour: [{ label: '3.4 labour hours for part DW01793GTNN', amount: 137 }] })} />,
+      <PartsAndInvoiceTab {...baseProps({ labour: [{ id: 'lb1', label: '3.4 labour hours for part DW01793GTNN', amount: 137, linkedToPartId: 'g1' }] })} />,
     );
 
     const labourRow = screen.getByText('3.4 labour hours for part DW01793GTNN').closest('tr')!;
@@ -49,13 +49,23 @@ describe('PartsAndInvoiceTab — labour rows in the parts list (legacy parity)',
     // amount appears twice (Shop + Carrier); list is $0.00
     expect(row.getAllByText('$137.00')).toHaveLength(2);
     expect(row.getByText('$0.00')).toBeInTheDocument();
-    // read-only: no Remove button on labour rows
+    // glass-linked auto-labour is read-only ("Auto") — removed via its glass
+    expect(row.getByText('Auto')).toBeInTheDocument();
     expect(row.queryByRole('button', { name: /remove/i })).not.toBeInTheDocument();
+  });
+
+  it('offers Remove on labour NOT tied to a live glass (manual / legacy null link)', () => {
+    renderWithProviders(
+      <PartsAndInvoiceTab {...baseProps({ labour: [{ id: 'lb-orphan', label: 'Labor for DW01793GTNN', amount: 137, linkedToPartId: null }] })} />,
+    );
+    const row = within(screen.getByText('Labor for DW01793GTNN').closest('tr')!);
+    expect(row.getByRole('button', { name: /remove/i })).toBeInTheDocument();
+    expect(row.queryByText('Auto')).not.toBeInTheDocument();
   });
 
   it('shows labour even when there are no parts (does not show the empty state)', () => {
     renderWithProviders(
-      <PartsAndInvoiceTab {...baseProps({ parts: [], labour: [{ label: 'Labor for DW01', amount: 90 }] })} />,
+      <PartsAndInvoiceTab {...baseProps({ parts: [], labour: [{ id: 'lb2', label: 'Labor for DW01', amount: 90, linkedToPartId: 'g9' }] })} />,
     );
     expect(screen.getByText('Labor for DW01')).toBeInTheDocument();
     expect(screen.queryByText(/no parts added yet/i)).not.toBeInTheDocument();

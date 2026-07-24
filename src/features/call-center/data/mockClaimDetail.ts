@@ -96,10 +96,10 @@ export const mockClaimDetail: ClaimDetail = {
   ],
 
   labour: [
-    { label: 'Windshield Part', amount: 350.0 },
-    { label: 'Removal & Installation Labor (2.5 hrs)', amount: 200.0 },
-    { label: 'Adhesive Kit & Materials', amount: 45.0 },
-    { label: 'Calibration (ADAS)', amount: 125.0 },
+    { id: 'mock-lb-1', label: 'Windshield Part', amount: 350.0, linkedToPartId: null },
+    { id: 'mock-lb-2', label: 'Removal & Installation Labor (2.5 hrs)', amount: 200.0, linkedToPartId: null },
+    { id: 'mock-lb-3', label: 'Adhesive Kit & Materials', amount: 45.0, linkedToPartId: null },
+    { id: 'mock-lb-4', label: 'Calibration (ADAS)', amount: 125.0, linkedToPartId: null },
   ],
   totalEstimate: 720.0,
 

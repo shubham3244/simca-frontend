@@ -2171,7 +2171,7 @@ interface PartsAndInvoiceTabProps {
    *  the same labour already summed in the Totals "Labour" bucket. The
    *  claim-detail wire only carries label + amount (no id/hours/link yet), so
    *  these rows are display-only. */
-  labour?:         ReadonlyArray<{ label: string; amount: number }>;
+  labour?:         ReadonlyArray<{ id: string; label: string; amount: number; linkedToPartId?: string | null }>;
   onItemsChanged:  () => Promise<void> | void;
 }
 
@@ -2332,6 +2332,25 @@ export function PartsAndInvoiceTab({
     }
   }
 
+  // Remove a labour line directly — offered only for manual/legacy labour that
+  // isn't tied to a live glass (glass-linked auto-labour is removed via its
+  // glass and would just be re-created on re-price).
+  async function handleRemoveLabour(labourId: string) {
+    if (!claimIdOrRef) return;
+    if (!window.confirm('Remove this labour line?')) return;
+    setRemovingId(labourId);
+    try {
+      await claimsApi.removeLabour(claimIdOrRef, labourId);
+      toast.success('Labour removed');
+      await refresh();
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to remove labour';
+      toast.error(message);
+    } finally {
+      setRemovingId(null);
+    }
+  }
+
   return (
     <div className="flex flex-col gap-6">
       {/* Country-aware action button bar + an always-visible hint naming what's
@@ -2471,7 +2490,7 @@ export function PartsAndInvoiceTab({
                     auto-labour is recreated on re-price. Amount mirrored to Shop
                     + Carrier like the legacy "Glass Labor" line (no list price). */}
                 {labour.map((line, i) => (
-                  <tr key={`labour-${i}`} className="border-b border-border/60 bg-muted/20 last:border-b-0">
+                  <tr key={line.id ?? `labour-${i}`} className="border-b border-border/60 bg-muted/20 last:border-b-0">
                     <td className="py-4 pr-4">
                       <span className="inline-flex items-center whitespace-nowrap rounded bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">
                         Glass Labour
@@ -2482,7 +2501,22 @@ export function PartsAndInvoiceTab({
                     <td className="py-4 pr-4 text-foreground">{money(0)}</td>
                     <td className="py-4 pr-4 text-foreground">{money(line.amount)}</td>
                     <td className="py-4 pr-4 text-foreground">{money(line.amount)}</td>
-                    <td className="py-4 pr-4 text-xs text-muted-foreground">Auto</td>
+                    <td className="py-4 pr-4">
+                      {line.linkedToPartId == null ? (
+                        // Manual / legacy labour not tied to a live glass — removable
+                        // directly (glass-linked auto-labour leaves with its glass).
+                        <button
+                          type="button"
+                          className="text-sm font-medium text-destructive hover:underline disabled:opacity-50"
+                          disabled={removingId === line.id}
+                          onClick={() => handleRemoveLabour(line.id)}
+                        >
+                          {removingId === line.id ? 'Removing…' : 'Remove'}
+                        </button>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Auto</span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </>)}

@@ -74,8 +74,13 @@ export interface ClaimPart {
 }
 
 export interface LabourLine {
+  id: string;
   label: string;
   amount: number;
+  /** Glass line this labour belongs to (null for manual/legacy labour). Glass-
+   *  linked auto-labour is read-only (removed via its glass); null-linked labour
+   *  can be removed directly. */
+  linkedToPartId?: string | null;
 }
 
 export interface ShopInvoice {
