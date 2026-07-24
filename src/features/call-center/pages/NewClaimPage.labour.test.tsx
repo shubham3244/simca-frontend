@@ -40,12 +40,12 @@ describe('PartsAndInvoiceTab — labour rows in the parts list (legacy parity)',
 
   it('renders a labour line with its label + amount (mirrored to Shop & Carrier, $0 list)', () => {
     renderWithProviders(
-      <PartsAndInvoiceTab {...baseProps({ labour: [{ label: 'Labor for DW01793GTNN', amount: 137 }] })} />,
+      <PartsAndInvoiceTab {...baseProps({ labour: [{ label: '3.4 labour hours for part DW01793GTNN', amount: 137 }] })} />,
     );
 
-    const labourRow = screen.getByText('Labor for DW01793GTNN').closest('tr')!;
+    const labourRow = screen.getByText('3.4 labour hours for part DW01793GTNN').closest('tr')!;
     const row = within(labourRow);
-    expect(row.getByText('Labour')).toBeInTheDocument();
+    expect(row.getByText('Glass Labour')).toBeInTheDocument();
     // amount appears twice (Shop + Carrier); list is $0.00
     expect(row.getAllByText('$137.00')).toHaveLength(2);
     expect(row.getByText('$0.00')).toBeInTheDocument();

@@ -2451,8 +2451,8 @@ export function PartsAndInvoiceTab({
                 {labour.map((line, i) => (
                   <tr key={`labour-${i}`} className="border-b border-border/60 bg-muted/20 last:border-b-0">
                     <td className="py-4 pr-4">
-                      <span className="inline-flex items-center rounded bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                        Labour
+                      <span className="inline-flex items-center whitespace-nowrap rounded bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                        Glass Labour
                       </span>
                     </td>
                     <td className="py-4 pr-4 text-foreground">{line.label}</td>
