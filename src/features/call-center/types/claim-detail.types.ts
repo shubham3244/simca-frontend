@@ -67,6 +67,10 @@ export interface ClaimPart {
    *  CSR side declares the field so future CSR-side calibration UX can
    *  read it without an `as any` escape hatch. */
   lineType?:    string;
+  /** Parent GLASS line for a wizard-added accessory/calibration (null for the
+   *  glass itself + manual/claim-level lines). Drives the cascade-remove warning
+   *  in the parts list. */
+  linkedToPartId?: string | null;
 }
 
 export interface LabourLine {

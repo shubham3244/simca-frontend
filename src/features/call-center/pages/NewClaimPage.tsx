@@ -2162,6 +2162,9 @@ interface PartsAndInvoiceTabProps {
     nagsPartId:   string | null;
     /** GLASS / REPAIR / MOULDING / … — exempts REPAIR from the "No price" flag. */
     lineType?:    string;
+    /** Parent GLASS id for a linked accessory/calibration — drives the
+     *  cascade-remove warning when a glass is removed. */
+    linkedToPartId?: string | null;
   }>;
   /** Priced labour lines (auto from glass labour hours, or manual). Shown as
    *  read-only rows in the parts list for legacy parity (Akash 2026-07-24) —
@@ -2296,7 +2299,26 @@ export function PartsAndInvoiceTab({
 
   async function handleRemove(partId: string | undefined) {
     if (!partId || !claimIdOrRef) return;
-    if (!window.confirm('Remove this line? Linked accessories on a glass row will become orphaned.')) return;
+
+    // Removing a GLASS line cascades to its linked accessories + labour (BE
+    // soft/hard-deletes them by linkedToPartId). Warn the CSR with the exact
+    // blast radius before confirming, rather than a vague "will be orphaned".
+    const target = parts.find((p) => p.id === partId);
+    let confirmMsg = 'Remove this line?';
+    if ((target?.lineType ?? '').toUpperCase() === 'GLASS') {
+      const linked = parts.filter((p) => p.linkedToPartId === partId);
+      const counts = linked.reduce<Record<string, number>>((acc, p) => {
+        const k = (p.lineType ?? 'OTHER').toLowerCase();
+        acc[k] = (acc[k] ?? 0) + 1;
+        return acc;
+      }, {});
+      const items = Object.entries(counts).map(([k, n]) => `${n} ${k}`);
+      items.push('its labour'); // auto-labour always cascades with the glass
+      confirmMsg =
+        `Removing this glass will also remove: ${items.join(', ')}.\n\n` +
+        'A standalone calibration (added on its own, not for this glass) is kept. Continue?';
+    }
+    if (!window.confirm(confirmMsg)) return;
     setRemovingId(partId);
     try {
       await claimsApi.removePart(claimIdOrRef, partId);
