@@ -53,8 +53,12 @@ function $(n: number): string {
   return formatCurrency(n);
 }
 
-/** "+$50.40" / "−$12.00" — always signed, for the variance figure. */
+/** "+$50.40" / "−$12.00" — always signed, for the variance figure. A sub-cent
+ *  residual (FP tax rounding vs the engine) formats as a clean "$0.00" so it
+ *  never contradicts the "Matches system total" label (same 0.005 threshold as
+ *  VarianceResult.matches). */
 function signed(n: number): string {
+  if (Math.abs(n) < 0.005) return $(0);
   return (n >= 0 ? '+' : '') + formatCurrency(n);
 }
 
@@ -93,7 +97,12 @@ export function TotalsPanel({
   // so a preview refetch never clobbers what the CSR typed, and no reseeding
   // effect is needed. Shop amount / invoice # / reason / proof are pure input.
   const [invNum,    setInvNum]    = useState('');
-  const [invDate,   setInvDate]   = useState(() => new Date().toISOString().slice(0, 10));
+  // LOCAL calendar date, not UTC — new Date().toISOString() is UTC and pre-fills
+  // tomorrow for an evening CSR in any UTC-negative timezone (all of CA/US).
+  const [invDate,   setInvDate]   = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
   const [shopAmount, setShopAmount] = useState('');
   const [taxOverride, setTaxOverride] = useState<Record<string, string>>({});
   const [adminFeeOv,    setAdminFeeOv]    = useState<string | null>(null);
@@ -142,7 +151,8 @@ export function TotalsPanel({
 
   const variance = computeVariance(
     { shopAmount, adminFee: adminFeeStr, adminFeeTax: adminFeeTaxStr, deductible: deductibleStr },
-    sys ? sys.taxComponents.map(rateNum) : [],
+    // Carry each component's base so QST (PRE_TAX_PLUS_GST) cascades like the engine.
+    sys ? sys.taxComponents.map((c) => ({ rate: rateNum(c), base: c.base })) : [],
     sys?.total ?? 0,
     tolerance,
   );
@@ -150,8 +160,11 @@ export function TotalsPanel({
   const invOk    = invNum.trim() !== '' && invDate.trim() !== '';
   const noteOk   = reason !== 'Other' || note.trim() !== '';
   const reasonOk = !variance.over || (reason !== '' && !!proof && noteOk);
-  const hasLines = (preview?.lines.length ?? 0) > 0;
-  const ready    = variance.started && invOk && reasonOk && hasLines && !generating;
+  // Parts OR labour — a labour-only claim (total > 0, no parts) is still
+  // invoiceable. `!loading` closes the window right after the last part is
+  // removed where a stale preview would still report lines.
+  const hasLines = (preview?.lines.length ?? 0) > 0 || (preview?.labour.length ?? 0) > 0;
+  const ready    = variance.started && invOk && reasonOk && hasLines && !loading && !generating;
 
   // ── Early states (unchanged behaviour) ────────────────────────────────────
   if (!claimIdOrRef) {
@@ -210,7 +223,7 @@ export function TotalsPanel({
       variance:      variance.variance,
       overTolerance: variance.over,
       reason:        variance.over ? reason : null,
-      note:          reason === 'Other' ? note.trim() : null,
+      note:          variance.over && reason === 'Other' ? note.trim() : null,
       proof:         variance.over ? proof : null,
     };
     setGenerating(true);
@@ -239,6 +252,9 @@ export function TotalsPanel({
           </p>
           <Row label="Materials" value={$(sys.materials)} />
           <Row label="Labour" value={$(sys.labour)} />
+          {/* BUY_BACK/REBATE credit — already signed by the engine; shown so
+              Materials + Labour + Adjustments reconciles to Subtotal. */}
+          {sys.credit !== 0 && <Row label="Adjustments" value={$(sys.credit)} />}
           <div className="my-2 border-t border-border" />
           <Row label="Subtotal" value={$(sys.subtotal)} strong />
           {sys.taxComponents.map((c) => (

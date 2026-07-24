@@ -127,4 +127,29 @@ describe('TotalsPanel — shop-invoice variance (right column)', () => {
       }),
     );
   });
+
+  it('over tolerance with reason "Other": also requires a note; payload carries the trimmed note', async () => {
+    const onGenerate = vi.fn();
+    renderWithProviders(<TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onGenerate={onGenerate} />);
+
+    const shopCol = within(await screen.findByTestId('shop-invoice-col'));
+    fireEvent.change(shopCol.getByLabelText(/shop amount/i), { target: { value: '200' } }); // over ±$20
+    fireEvent.change(shopCol.getByLabelText(/invoice #/i), { target: { value: '888' } });
+    expect(await screen.findByText(/^over tolerance/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/reason for variance/i), { target: { value: 'Other' } });
+    const file = new File(['x'], 'p.pdf', { type: 'application/pdf' });
+    fireEvent.change(screen.getByLabelText(/upload proof/i), { target: { files: [file] } });
+
+    const genBtn = screen.getByRole('button', { name: /generate invoice/i });
+    expect(genBtn).toBeDisabled(); // "Other" needs a note
+
+    fireEvent.change(screen.getByLabelText(/^note/i), { target: { value: '  custom reason  ' } });
+    expect(genBtn).toBeEnabled();
+
+    fireEvent.click(genBtn);
+    expect(onGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({ overTolerance: true, reason: 'Other', note: 'custom reason' }),
+    );
+  });
 });

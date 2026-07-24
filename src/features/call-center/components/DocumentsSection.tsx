@@ -36,8 +36,8 @@ import type { ClaimPart } from '../types/claim-detail.types';
  *  - The "Needed to complete this claim" checklist is claim-driven & REACTIVE:
  *    invoice always required; calibration report required ONLY when the claim
  *    has a non-CAL-NONE CALIBRATION line (no ADAS-glass detection); photos
- *    optional. No "send to insurer" step. (The Generate-Invoice soft-warn lives
- *    in GenerateInvoiceModal, not here.)
+ *    optional. No "send to insurer" step. (The same missing-docs nudge is
+ *    surfaced at the top of the Parts & Invoice tab in NewClaimPage.)
  *  - PDF/JPG/PNG + 10 MB enforced client-side (the BE has no fileFilter).
  *  - Saved-row tags are STATIC — no PATCH endpoint to re-tag; change = delete &
  *    re-upload. The uploading-row ✕ aborts the in-flight request.

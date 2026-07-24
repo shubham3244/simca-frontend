@@ -55,7 +55,7 @@ import { DocumentsSection } from '../components/DocumentsSection';
 import { AddNagsModal } from '../components/AddNagsModal';
 import { AccessoryWizard } from '../components/AccessoryWizard';
 import { AddCalibrationModal } from '../components/AddCalibrationModal';
-import { TotalsPanel, type GenerateInvoicePayload } from '../components/TotalsPanel';
+import { TotalsPanel } from '../components/TotalsPanel';
 import { ErrorBoundary } from '../../../components/ErrorBoundary';
 import { useClaimCopyBlocks } from '../hooks/useClaimCopyBlocks';
 import type { ClaimDetail } from '../types/claim-detail.types';
@@ -2207,26 +2207,23 @@ export function PartsAndInvoiceTab({
 
   // Generate the system invoice from the claim's parts (BE recomputes totals;
   // one invoice per claim, number kept on re-generate). Fired by the Totals
-  // panel's "Generate Invoice" once its variance gate is satisfied. The shop
-  // side of `payload` (shop amount / variance / reason / note / proof) is
-  // captured here for Phase-2 persistence — a new BE shop-invoice
-  // reconciliation record + Azure Blob proof upload. The panel awaits this and
-  // clears its own loading state in a finally, so errors are toasted (not
-  // rethrown) to avoid an unhandled rejection.
-  const handleGenerateInvoice = async (payload: GenerateInvoicePayload) => {
+  // panel's "Generate Invoice" once its variance gate is satisfied. The panel
+  // awaits this and clears its own loading state in a finally, so errors are
+  // toasted (not rethrown) to avoid an unhandled rejection.
+  //
+  // The onGenerate payload (shop amount / bill date / variance / reason / note /
+  // proof) is not consumed yet — Phase 2 will take it as a param and persist the
+  // shop-invoice reconciliation record + upload the proof to Azure Blob. The
+  // SHOP's bill date deliberately does NOT become the system invoice date (the
+  // BE dates the system INV record at generation).
+  const handleGenerateInvoice = async () => {
     if (!claimIdOrRef) return;
     try {
-      const invoice = await claimsApi.generateInvoice(claimIdOrRef, {
-        invoiceDate: payload.invoiceDate,
-      });
+      const invoice = await claimsApi.generateInvoice(claimIdOrRef, {});
       toast.success(
         `Invoice ${invoice.invoiceNumber} — total $${invoice.totalSum.toFixed(2)}`,
         { duration: 8000 },
       );
-      // TODO(Phase 2 — BE): POST the shop-invoice reconciliation
-      // (payload.shopAmount / shopTotal / variance / overTolerance / reason /
-      // note) and upload payload.proof to Azure Blob. Everything needed is on
-      // `payload`; the endpoint + entity are the next slice.
       void refresh();
       // Best-effort PDF hand-off (invoice is already saved server-side, so a
       // download failure must not surface as a generate failure).
@@ -2544,8 +2541,12 @@ export function PartsAndInvoiceTab({
           Generate Invoice CTA is gated on ≥1 line + an invoice #/date, and (when
           the variance is over tolerance) a reason + proof. One invoice per
           claim; the BE recalculates on re-generate. */}
+      {/* Keyed on the claim so a claim switch remounts it and clears the
+          right-column shop-invoice state (invoice #, amount, reason, proof) —
+          the same stale-state guard the sibling DocumentsSection uses. */}
       <ErrorBoundary label="totals">
         <TotalsPanel
+          key={claimIdOrRef ?? 'unsaved'}
           claimIdOrRef={claimIdOrRef}
           refreshKey={refreshKey}
           onGenerate={handleGenerateInvoice}

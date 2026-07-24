@@ -69,6 +69,33 @@ describe('mapSystemTotals', () => {
     expect(s.total).toBe(0);          // floored
     expect(s.exceedsCost).toBe(true);
   });
+
+  it('surfaces the BUY_BACK/REBATE credit so materials + labour + credit === subtotal', () => {
+    const s = mapSystemTotals(
+      bcaaPreview({
+        subtotals: {
+          glass: 716.09, adhesive: 69, moulding: 0, hardware: 0, calibration: 0,
+          labour: 137, repair: 0, credit: -200, materials: 785.09, labor: 137,
+        },
+        preTaxAmount: 722.09,
+      }),
+    );
+    expect(s.credit).toBe(-200);
+    expect(s.materials + s.labour + s.credit).toBeCloseTo(s.subtotal, 2); // 785.09 + 137 − 200 = 722.09
+  });
+
+  it('flags exceedsCost at total=0 with a deductible on file when the BE omits the flag', () => {
+    const s = mapSystemTotals(
+      bcaaPreview({
+        total: 0, deductible: 200,
+        appliedDeductible: undefined as unknown as number,
+        totalDue: undefined as unknown as number,
+        deductibleExceedsCost: undefined as unknown as boolean,
+      }),
+    );
+    expect(s.exceedsCost).toBe(true); // 200 > max(0, 0)
+    expect(s.deductible).toBe(0);     // capped at max(0, total)
+  });
 });
 
 describe('taxLabelOf', () => {
@@ -84,9 +111,14 @@ describe('taxLabelOf', () => {
 
 describe('computeVariance', () => {
   const shopFees = { adminFee: '-15.00', adminFeeTax: '-0.75', deductible: '-200.00' };
+  // BC = two PRE_TAX components (GST + PST), no compounding.
+  const bcRates = [
+    { rate: 5, base: 'PRE_TAX' as const },
+    { rate: 7, base: 'PRE_TAX' as const },
+  ];
 
   it('reconciles to the penny when the shop billed the same (matches)', () => {
-    const v = computeVariance({ shopAmount: '922.09', ...shopFees }, [5, 7], 816.99, 20);
+    const v = computeVariance({ shopAmount: '922.09', ...shopFees }, bcRates, 816.99, 20);
     expect(v.started).toBe(true);
     expect(v.matches).toBe(true);
     expect(v.over).toBe(false);
@@ -94,7 +126,7 @@ describe('computeVariance', () => {
   });
 
   it('flags over-tolerance when the shop billed materially more', () => {
-    const v = computeVariance({ shopAmount: '1000', ...shopFees }, [5, 7], 816.99, 20);
+    const v = computeVariance({ shopAmount: '1000', ...shopFees }, bcRates, 816.99, 20);
     // 1000 + 120 − 15.75 − 200 = 904.25 → +87.26
     expect(v.shopTotal).toBeCloseTo(904.25, 2);
     expect(v.variance).toBeCloseTo(87.26, 2);
@@ -105,7 +137,7 @@ describe('computeVariance', () => {
   it('stays within tolerance for a small ±$20 difference', () => {
     // shop 900 + GST/PST 108 = 1008 vs system 1000 → +8, within ±20 but not a match
     const v = computeVariance({ shopAmount: '900', adminFee: '0', adminFeeTax: '0', deductible: '0' },
-      [5, 7], 1000, 20);
+      bcRates, 1000, 20);
     expect(v.shopTotal).toBeCloseTo(1008, 2);
     expect(v.variance).toBeCloseTo(8, 2);
     expect(v.over).toBe(false);
@@ -113,7 +145,23 @@ describe('computeVariance', () => {
   });
 
   it('is not "started" until a positive shop amount is entered', () => {
-    expect(computeVariance({ shopAmount: '', ...shopFees }, [5, 7], 816.99, 20).started).toBe(false);
-    expect(computeVariance({ shopAmount: '0', ...shopFees }, [5, 7], 816.99, 20).started).toBe(false);
+    expect(computeVariance({ shopAmount: '', ...shopFees }, bcRates, 816.99, 20).started).toBe(false);
+    expect(computeVariance({ shopAmount: '0', ...shopFees }, bcRates, 816.99, 20).started).toBe(false);
+  });
+
+  it('cascades a PRE_TAX_PLUS_GST component (Quebec QST on GST-inclusive base) like the engine', () => {
+    // QC: GST 5% PRE_TAX, QST 9.975% PRE_TAX_PLUS_GST. preTax 4200 →
+    // GST 210, QST = (4200 + 210) × 9.975% = 439.90, tax 649.90, shop total 4849.90.
+    const qcRates = [
+      { rate: 5, base: 'PRE_TAX' as const },
+      { rate: 9.975, base: 'PRE_TAX_PLUS_GST' as const },
+    ];
+    const shop = { shopAmount: '4200', adminFee: '0', adminFeeTax: '0', deductible: '0' };
+    const v = computeVariance(shop, qcRates, 4849.9, 20);
+    expect(v.shopTotal).toBeCloseTo(4849.9, 2); // NOT 4200 + 4200×14.975% = 4828.95
+    expect(v.matches).toBe(true);               // reconciles to $0, no phantom variance
+    expect(v.over).toBe(false);
+    // A flat (non-cascaded) sum would be 4828.95 → a phantom −20.95 variance.
+    expect(v.shopTotal).not.toBeCloseTo(4828.95, 2);
   });
 });

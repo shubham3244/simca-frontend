@@ -20,6 +20,10 @@ export type ComputedTaxComponentLike = Pick<ComputedTaxComponent, 'name' | 'rate
 export interface SystemTotals {
   materials: number;
   labour: number;
+  /** Net BUY_BACK/REBATE adjustment (already signed, usually negative). The
+   *  engine folds it INTO preTaxAmount but NOT into materials/labour, so it must
+   *  be shown as its own line or materials + labour won't reconcile to Subtotal. */
+  credit: number;
   subtotal: number;
   /** Province-correct tax rows straight from the engine: [GST 5, PST 7] for
    *  BC, [HST 13] for ON, [GST 5, QST 9.975] for QC. Never hardcode HST. */
@@ -53,11 +57,15 @@ export function mapSystemTotals(p: PricingPreview): SystemTotals {
   const amountDue = Number.isFinite(p.totalDue)
     ? p.totalDue
     : Math.round((p.total - cappedDeductible) * 100) / 100;
-  const exceedsCost = p.deductibleExceedsCost ?? (p.total > 0 && p.deductible > p.total);
+  // Align the fallback with the cap boundary (Math.max(0, total)): exceedsCost is
+  // true exactly when the cap on line above actually clamps the deductible —
+  // including the total===0 case (deductible on file, nothing owed).
+  const exceedsCost = p.deductibleExceedsCost ?? (p.deductible > Math.max(0, p.total));
 
   return {
     materials: p.subtotals.materials,
     labour: p.subtotals.labor,
+    credit: p.subtotals.credit,
     subtotal: p.preTaxAmount,
     taxComponents: p.tax.components,
     adminFee: p.adminFee ?? 0,
@@ -97,25 +105,51 @@ export interface VarianceResult {
 }
 
 const num = (s: string): number => parseFloat(s) || 0;
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+/** Resolved shop-side tax component: percentage + how it cascades. */
+export interface VarianceTaxRate {
+  rate: number;
+  base: ComputedTaxComponent['base'];
+}
 
 /**
- * shopTotal = shopAmount + Σ(shopAmount × taxRate%) + adminFee + adminFeeTax + deductible.
- * `taxRates` are the already-resolved percentages (one per tax component). The
- * fee / deductible inputs carry their own sign (negative = deduction), so they're
- * summed as-is — matching the legacy GlassBooking "Shop Invoice" panel.
+ * shopTotal = shopAmount + tax + adminFee + adminFeeTax + deductible, where the
+ * fee/deductible inputs carry their own sign (negative = deduction).
+ *
+ * Tax must mirror the engine's TWO-PASS cascade (pricing-rule.service.ts
+ * computeTaxBreakdown), not a flat sum: PRE_TAX components are charged on the
+ * shop amount; PRE_TAX_PLUS_GST components (e.g. Quebec QST) are charged on
+ * (shopAmount + Σ PRE_TAX tax). Each component is rounded to the cent like the
+ * engine, so an identical shop invoice reconciles to exactly $0 (no phantom
+ * QC variance / sub-cent mismatch).
  */
 export function computeVariance(
   shop: ShopInvoiceInput,
-  taxRates: number[],
+  taxRates: VarianceTaxRate[],
   systemTotal: number,
   tolerance: number,
 ): VarianceResult {
   const amt = num(shop.shopAmount);
   const started = shop.shopAmount.trim() !== '' && amt > 0;
-  const taxSum = taxRates.reduce((sum, rate) => sum + (amt * rate) / 100, 0);
-  const shopTotal =
-    amt + taxSum + num(shop.adminFee) + num(shop.adminFeeTax) + num(shop.deductible);
-  const variance = shopTotal - systemTotal;
+
+  const gstSum = round2(
+    taxRates
+      .filter((t) => t.base !== 'PRE_TAX_PLUS_GST')
+      .reduce((sum, t) => sum + round2((amt * t.rate) / 100), 0),
+  );
+  const cascadeBase = round2(amt + gstSum);
+  const compoundSum = round2(
+    taxRates
+      .filter((t) => t.base === 'PRE_TAX_PLUS_GST')
+      .reduce((sum, t) => sum + round2((cascadeBase * t.rate) / 100), 0),
+  );
+  const taxSum = round2(gstSum + compoundSum);
+
+  const shopTotal = round2(
+    amt + taxSum + num(shop.adminFee) + num(shop.adminFeeTax) + num(shop.deductible),
+  );
+  const variance = round2(shopTotal - systemTotal);
   return {
     started,
     shopTotal,

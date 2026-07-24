@@ -72,7 +72,12 @@ describe('PartsAndInvoiceTab — proof upload does not blank the page', () => {
     const file = new File(['x'], 'shop-invoice.pdf', { type: 'application/pdf' });
     fireEvent.change(screen.getByLabelText(/upload proof/i), { target: { files: [file] } });
 
-    // If a render throws, this query never resolves (and the error surfaces).
+    // NOTE: this exercises the onChange→render path (jsdom has no native file
+    // dialog / focus cycle, so it cannot reproduce the *browser* crash). With the
+    // ErrorBoundary now wrapping TotalsPanel, a render throw would be swallowed
+    // into the fallback rather than propagating — so assert BOTH the happy render
+    // AND the absence of the fallback, so a regression fails loudly here.
     await waitFor(() => expect(screen.getByText('shop-invoice.pdf')).toBeInTheDocument());
+    expect(screen.queryByText(/something went wrong with totals/i)).not.toBeInTheDocument();
   });
 });
