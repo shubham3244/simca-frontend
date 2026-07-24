@@ -114,7 +114,7 @@ describe('TotalsPanel — shop-invoice variance (right column)', () => {
     expect(genBtn).toBeDisabled(); // still no proof
 
     const file = new File(['x'], 'shop-invoice.pdf', { type: 'application/pdf' });
-    fireEvent.change(screen.getByLabelText('Choose file'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText(/upload proof/i), { target: { files: [file] } });
     expect(screen.getByText('shop-invoice.pdf')).toBeInTheDocument();
 
     expect(genBtn).toBeEnabled();

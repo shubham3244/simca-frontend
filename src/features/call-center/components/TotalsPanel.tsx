@@ -412,20 +412,23 @@ export function TotalsPanel({
                       </div>
                     )}
                     <div className="mt-3 flex items-center gap-2 rounded-md border border-dashed border-amber-300 bg-background px-3 py-2 text-sm">
-                      <label
-                        htmlFor="tr-proof"
-                        tabIndex={0}
-                        className="cursor-pointer whitespace-nowrap rounded-md border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}
+                      {/* Button + ref.click() on a plain hidden input — the same
+                          proven pattern as DocumentsSection (avoids the label/
+                          htmlFor + sr-only picker that blanked the page). */}
+                      <button
+                        type="button"
+                        className="shrink-0 whitespace-nowrap rounded-md border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={() => fileRef.current?.click()}
                       >
                         Choose file
-                      </label>
+                      </button>
                       <input
                         ref={fileRef}
-                        id="tr-proof"
                         type="file"
                         accept="image/*,application/pdf"
-                        className="sr-only"
+                        className="hidden"
+                        tabIndex={-1}
+                        aria-label="Upload proof of the shop invoice"
                         onChange={(e) => setProof(e.target.files?.[0] ?? null)}
                       />
                       <span className={'min-w-0 flex-1 truncate ' + (proof ? 'font-semibold text-foreground' : 'italic text-muted-foreground')}>

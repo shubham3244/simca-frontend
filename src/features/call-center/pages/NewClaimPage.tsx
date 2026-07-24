@@ -56,6 +56,7 @@ import { AddNagsModal } from '../components/AddNagsModal';
 import { AccessoryWizard } from '../components/AccessoryWizard';
 import { AddCalibrationModal } from '../components/AddCalibrationModal';
 import { TotalsPanel, type GenerateInvoicePayload } from '../components/TotalsPanel';
+import { ErrorBoundary } from '../../../components/ErrorBoundary';
 import { useClaimCopyBlocks } from '../hooks/useClaimCopyBlocks';
 import type { ClaimDetail } from '../types/claim-detail.types';
 import type { ClaimSummary } from '../types/claim.types';
@@ -2514,11 +2515,13 @@ export function PartsAndInvoiceTab({
           Generate Invoice CTA is gated on ≥1 line + an invoice #/date, and (when
           the variance is over tolerance) a reason + proof. One invoice per
           claim; the BE recalculates on re-generate. */}
-      <TotalsPanel
-        claimIdOrRef={claimIdOrRef}
-        refreshKey={refreshKey}
-        onGenerate={handleGenerateInvoice}
-      />
+      <ErrorBoundary label="totals">
+        <TotalsPanel
+          claimIdOrRef={claimIdOrRef}
+          refreshKey={refreshKey}
+          onGenerate={handleGenerateInvoice}
+        />
+      </ErrorBoundary>
     </div>
   );
 }
