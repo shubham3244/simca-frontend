@@ -1008,6 +1008,7 @@ export function NewClaimPage() {
                   }
                 }}
                 parts={savedClaim?.parts ?? []}
+                labour={savedClaim?.labour ?? []}
               />
               {/* Workshop emails the invoice → CSR uploads + tags it here.
                   Calibration row appears only when the claim has a cal line.
@@ -2162,6 +2163,12 @@ interface PartsAndInvoiceTabProps {
     /** GLASS / REPAIR / MOULDING / … — exempts REPAIR from the "No price" flag. */
     lineType?:    string;
   }>;
+  /** Priced labour lines (auto from glass labour hours, or manual). Shown as
+   *  read-only rows in the parts list for legacy parity (Akash 2026-07-24) —
+   *  the same labour already summed in the Totals "Labour" bucket. The
+   *  claim-detail wire only carries label + amount (no id/hours/link yet), so
+   *  these rows are display-only. */
+  labour?:         ReadonlyArray<{ label: string; amount: number }>;
   onItemsChanged:  () => Promise<void> | void;
 }
 
@@ -2176,6 +2183,7 @@ export function PartsAndInvoiceTab({
   vehicleBodyStyle,
   deductible,
   parts,
+  labour = [],
   onItemsChanged,
 }: PartsAndInvoiceTabProps) {
   const { code } = useCountry();
@@ -2381,14 +2389,14 @@ export function PartsAndInvoiceTab({
               </tr>
             </thead>
             <tbody>
-              {parts.length === 0 ? (
+              {parts.length === 0 && labour.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-sm text-muted-foreground">
                     No parts added yet
                   </td>
                 </tr>
-              ) : (
-                parts.map((item) => {
+              ) : (<>
+                {parts.map((item) => {
                   // Flag a line with no price anywhere (List/Shop/Carrier all
                   // 0): ambiguous between "genuinely free" and "price not yet
                   // resolved". Non-blocking — a catch before invoicing, not a
@@ -2436,8 +2444,29 @@ export function PartsAndInvoiceTab({
                     </td>
                   </tr>
                   );
-                })
-              )}
+                })}
+                {/* Labour rows (Akash 2026-07-24) — legacy parity: labour shows
+                    as a line in the parts list, not only in the Totals "Labour"
+                    bucket. Read-only: the claim-detail wire carries only
+                    label + amount (no id to target a delete, no hours yet), and
+                    auto-labour is recreated on re-price. Amount mirrored to Shop
+                    + Carrier like the legacy "Glass Labor" line (no list price). */}
+                {labour.map((line, i) => (
+                  <tr key={`labour-${i}`} className="border-b border-border/60 bg-muted/20 last:border-b-0">
+                    <td className="py-4 pr-4">
+                      <span className="inline-flex items-center rounded bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                        Labour
+                      </span>
+                    </td>
+                    <td className="py-4 pr-4 text-foreground">{line.label}</td>
+                    <td className="py-4 pr-4 text-foreground">Yes</td>
+                    <td className="py-4 pr-4 text-foreground">{money(0)}</td>
+                    <td className="py-4 pr-4 text-foreground">{money(line.amount)}</td>
+                    <td className="py-4 pr-4 text-foreground">{money(line.amount)}</td>
+                    <td className="py-4 pr-4 text-xs text-muted-foreground">Auto</td>
+                  </tr>
+                ))}
+              </>)}
             </tbody>
           </table>
         </div>
