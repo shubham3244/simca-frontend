@@ -43,7 +43,6 @@ import { AbortClaimModal } from '../components/AbortClaimModal';
 import { AddressAutocomplete } from '../components/AddressAutocomplete';
 import { ClaimLogsModal } from '../components/ClaimLogsModal';
 import { PendingCsrAuditBanner } from '../components/PendingCsrAuditBanner';
-import { GenerateInvoiceModal } from '../components/GenerateInvoiceModal';
 import { AddChargeModal, type ChargeKind } from '../components/AddChargeModal';
 import { AddCustomPartModal } from '../components/AddCustomPartModal';
 import { Combobox } from '../../../components/ui/Combobox';
@@ -56,7 +55,7 @@ import { DocumentsSection } from '../components/DocumentsSection';
 import { AddNagsModal } from '../components/AddNagsModal';
 import { AccessoryWizard } from '../components/AccessoryWizard';
 import { AddCalibrationModal } from '../components/AddCalibrationModal';
-import { TotalsPanel } from '../components/TotalsPanel';
+import { TotalsPanel, type GenerateInvoicePayload } from '../components/TotalsPanel';
 import { useClaimCopyBlocks } from '../hooks/useClaimCopyBlocks';
 import type { ClaimDetail } from '../types/claim-detail.types';
 import type { ClaimSummary } from '../types/claim.types';
@@ -2181,7 +2180,6 @@ export function PartsAndInvoiceTab({
   const { code } = useCountry();
   const [nagsOpen,        setNagsOpen]        = useState(false);
   const [calibOpen,       setCalibOpen]       = useState(false);
-  const [invoiceOpen,     setInvoiceOpen]     = useState(false);
   const [customOpen,      setCustomOpen]      = useState(false);
   const [chargeKind,      setChargeKind]      = useState<ChargeKind | null>(null);
   const [wizardCtx,       setWizardCtx]       = useState<{
@@ -2196,6 +2194,42 @@ export function PartsAndInvoiceTab({
   const refresh = async () => {
     await onItemsChanged();
     setRefreshKey((k) => k + 1);
+  };
+
+  // Generate the system invoice from the claim's parts (BE recomputes totals;
+  // one invoice per claim, number kept on re-generate). Fired by the Totals
+  // panel's "Generate Invoice" once its variance gate is satisfied. The shop
+  // side of `payload` (shop amount / variance / reason / note / proof) is
+  // captured here for Phase-2 persistence — a new BE shop-invoice
+  // reconciliation record + Azure Blob proof upload. The panel awaits this and
+  // clears its own loading state in a finally, so errors are toasted (not
+  // rethrown) to avoid an unhandled rejection.
+  const handleGenerateInvoice = async (payload: GenerateInvoicePayload) => {
+    if (!claimIdOrRef) return;
+    try {
+      const invoice = await claimsApi.generateInvoice(claimIdOrRef, {
+        invoiceDate: payload.invoiceDate,
+      });
+      toast.success(
+        `Invoice ${invoice.invoiceNumber} — total $${invoice.totalSum.toFixed(2)}`,
+        { duration: 8000 },
+      );
+      // TODO(Phase 2 — BE): POST the shop-invoice reconciliation
+      // (payload.shopAmount / shopTotal / variance / overTolerance / reason /
+      // note) and upload payload.proof to Azure Blob. Everything needed is on
+      // `payload`; the endpoint + entity are the next slice.
+      void refresh();
+      // Best-effort PDF hand-off (invoice is already saved server-side, so a
+      // download failure must not surface as a generate failure).
+      try {
+        await claimsApi.downloadWorkOrderPdf(claimIdOrRef);
+      } catch {
+        toast.error('Invoice saved, but the PDF download failed — use "Print Claim" to retry.');
+      }
+    } catch (err) {
+      const apiErr = err as ApiErrorResponse | undefined;
+      toast.error(apiErr?.message ?? 'Failed to generate invoice. Please try again.');
+    }
   };
 
   // Re-price when the SAVED carrier changes. The BE pricing-preview resolves the
@@ -2444,18 +2478,6 @@ export function PartsAndInvoiceTab({
             claimIdOrRef={claimIdOrRef}
             onComplete={refresh}
           />
-          <GenerateInvoiceModal
-            isOpen={invoiceOpen}
-            onClose={() => setInvoiceOpen(false)}
-            claimIdOrRef={claimIdOrRef}
-            // parts → the modal's soft-warn checks for a calibration line to
-            // know if a calibration report is also a required doc.
-            parts={parts}
-            // refresh() re-fetches the claim (status flips to INVOICED
-            // server-side — the header badge updates) and bumps the
-            // TotalsPanel refreshKey.
-            onGenerated={() => void refresh()}
-          />
           <AddCustomPartModal
             isOpen={customOpen}
             onClose={() => setCustomOpen(false)}
@@ -2487,35 +2509,15 @@ export function PartsAndInvoiceTab({
         </>
       )}
 
-      {/* Live totals — re-fetches pricing-preview on every mutation. The
-          Generate Invoice CTA is anchored inside the Totals card (it acts on
-          the total it produces). One invoice per claim; the BE recalculates on
-          re-generate. Gated on having ≥1 line — an empty invoice would just
-          flip the claim to INVOICED with $0 totals. */}
+      {/* Live totals — re-fetches pricing-preview on every mutation. The split
+          panel reconciles the shop's invoice against the system total; its
+          Generate Invoice CTA is gated on ≥1 line + an invoice #/date, and (when
+          the variance is over tolerance) a reason + proof. One invoice per
+          claim; the BE recalculates on re-generate. */}
       <TotalsPanel
         claimIdOrRef={claimIdOrRef}
         refreshKey={refreshKey}
-        action={
-          <Button
-            onClick={() => setInvoiceOpen(true)}
-            disabled={!claimIdOrRef || parts.length === 0}
-            title={
-              !claimIdOrRef
-                ? 'Save the claim before generating an invoice'
-                : parts.length === 0
-                  ? 'Add at least one part before generating an invoice'
-                  : undefined
-            }
-            leftIcon={
-              <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" />
-                <path d="M16 8H8M16 12H8M13 16H8" />
-              </svg>
-            }
-          >
-            Generate Invoice
-          </Button>
-        }
+        onGenerate={handleGenerateInvoice}
       />
     </div>
   );

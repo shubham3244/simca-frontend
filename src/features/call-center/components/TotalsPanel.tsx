@@ -1,36 +1,109 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { claimsApi, type PricingPreview } from '../api/claims.api';
 import { formatCurrency } from '../../../utils/format';
+import { Button } from '../../../components/ui/Button';
+import { Input } from '../../../components/ui/Input';
+import { Select } from '../../../components/ui/Select';
+import {
+  computeVariance,
+  DEFAULT_VARIANCE_REASONS,
+  DEFAULT_VARIANCE_TOLERANCE,
+  mapSystemTotals,
+  taxLabelOf,
+  type ComputedTaxComponentLike,
+} from './totals.helpers';
+
+/** The payload the panel emits once the CSR generates with the gate satisfied.
+ *  Phase 2 (BE) persists this as the shop-invoice reconciliation record and
+ *  uploads `proof` to Azure Blob. */
+export interface GenerateInvoicePayload {
+  /** The shop's own invoice number (their reference — not the system INV-…). */
+  invoiceNumber: string;
+  invoiceDate:   string;
+  shopAmount:    number;
+  /** Resolved tax %s the shop billed, one per system tax component. */
+  taxPcts:       number[];
+  adminFee:      number;
+  adminFeeTax:   number;
+  deductible:    number;
+  shopTotal:     number;
+  systemTotal:   number;
+  variance:      number;
+  overTolerance: boolean;
+  reason:        string | null;
+  note:          string | null;
+  proof:         File | null;
+}
 
 interface Props {
   claimIdOrRef: string | null;
   /** Caller bumps this number after every parts mutation to trigger a refetch. */
   refreshKey:   number;
-  /** Optional CTA rendered inside the card, below the totals (e.g. Generate Invoice). */
-  action?:      ReactNode;
+  /** Fired when the CSR generates the invoice with the variance gate satisfied.
+   *  When omitted the Generate button is hidden (read-only preview). */
+  onGenerate?:  (payload: GenerateInvoicePayload) => Promise<void> | void;
+  /** ± dollar variance tolerance. Amanda's $20 short-pay threshold by default;
+   *  Akash to confirm fixed-vs-per-insurer. */
+  tolerance?:   number;
+  /** Reason dropdown values — placeholder set until Akash confirms the real list. */
+  reasons?:     readonly string[];
 }
 
-// Delegate to the shared en-US currency formatter so amounts get thousands
-// separators (e.g. $1,205.78) and consistent negative handling (-$1,194.40),
-// matching the rest of the app instead of the old comma-less $1205.78.
 function $(n: number): string {
   return formatCurrency(n);
 }
 
+/** "+$50.40" / "−$12.00" — always signed, for the variance figure. */
+function signed(n: number): string {
+  return (n >= 0 ? '+' : '') + formatCurrency(n);
+}
+
+/** Format a positive magnitude as a negative display line, guarding −$0.00. */
+function asDeduction(magnitude: number): string {
+  return magnitude === 0 ? $(0) : $(-magnitude);
+}
+
 /**
- * Sprint 3 — live totals for the Parts & Invoice tab. Calls
- * GET /v1/claims/:id/pricing-preview after every parts mutation
- * (driven by `refreshKey`). Renders per-bucket subtotals + the tax
- * components iteration (single HST row for ON, GST + QST for QC, etc.)
- * + total + amount-due.
+ * Sprint-4 Totals redesign (Akash 2026-07-23). One card, split:
+ *   LEFT  — "System total": what SIMCA calculates (read-only, from the pricing
+ *           engine via GET /claims/:id/pricing-preview). Mirrors the engine's
+ *           signs — admin fee / admin-fee-tax / deductible are shown as
+ *           deductions; the grand line is the final amount due.
+ *   RIGHT — "Shop invoice": the CSR keys the shop's actual bill; the panel
+ *           reconciles it against the system total with a ±tolerance gate.
+ *           Over tolerance → a reason + proof are required before Generate.
  *
- * 404 (no pricing rule configured for shop) renders a helpful message
- * rather than crashing.
+ * The per-category rollup (Glass/Adhesive/…) the old panel showed above
+ * "Materials" is removed — the Parts List already carries per-part prices
+ * (Akash: the section was too tall).
  */
-export function TotalsPanel({ claimIdOrRef, refreshKey, action }: Props) {
+export function TotalsPanel({
+  claimIdOrRef,
+  refreshKey,
+  onGenerate,
+  tolerance = DEFAULT_VARIANCE_TOLERANCE,
+  reasons = DEFAULT_VARIANCE_REASONS,
+}: Props) {
   const [preview, setPreview] = useState<PricingPreview | null>(null);
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState<string | null>(null);
+
+  // ── Right-panel (shop invoice) state ──────────────────────────────────────
+  // Fee/tax/deductible use an override model (null = show the system default)
+  // so a preview refetch never clobbers what the CSR typed, and no reseeding
+  // effect is needed. Shop amount / invoice # / reason / proof are pure input.
+  const [invNum,    setInvNum]    = useState('');
+  const [invDate,   setInvDate]   = useState(() => new Date().toISOString().slice(0, 10));
+  const [shopAmount, setShopAmount] = useState('');
+  const [taxOverride, setTaxOverride] = useState<Record<string, string>>({});
+  const [adminFeeOv,    setAdminFeeOv]    = useState<string | null>(null);
+  const [adminFeeTaxOv, setAdminFeeTaxOv] = useState<string | null>(null);
+  const [deductibleOv,  setDeductibleOv]  = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const [note,   setNote]   = useState('');
+  const [proof,  setProof]  = useState<File | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!claimIdOrRef) {
@@ -52,6 +125,35 @@ export function TotalsPanel({ claimIdOrRef, refreshKey, action }: Props) {
     return () => { aborted = true; };
   }, [claimIdOrRef, refreshKey]);
 
+  const sys = useMemo(() => (preview ? mapSystemTotals(preview) : null), [preview]);
+
+  // Resolve the shop-side editable values: the CSR's override if present, else
+  // the system default (tax = the province rate; fee/deductible = the system
+  // magnitude shown as a deduction, so an unedited shop invoice reconciles).
+  const rateStr = (c: ComputedTaxComponentLike): string =>
+    c.name in taxOverride ? taxOverride[c.name] : String(c.rate);
+  const rateNum = (c: ComputedTaxComponentLike): number => {
+    const n = parseFloat(rateStr(c));
+    return Number.isFinite(n) ? n : 0;
+  };
+  const adminFeeStr    = adminFeeOv    ?? (sys && sys.adminFee > 0    ? (-sys.adminFee).toFixed(2)    : '');
+  const adminFeeTaxStr = adminFeeTaxOv ?? (sys && sys.adminFeeTax > 0 ? (-sys.adminFeeTax).toFixed(2) : '');
+  const deductibleStr  = deductibleOv  ?? (sys && sys.deductible > 0  ? (-sys.deductible).toFixed(2)  : '');
+
+  const variance = computeVariance(
+    { shopAmount, adminFee: adminFeeStr, adminFeeTax: adminFeeTaxStr, deductible: deductibleStr },
+    sys ? sys.taxComponents.map(rateNum) : [],
+    sys?.total ?? 0,
+    tolerance,
+  );
+
+  const invOk    = invNum.trim() !== '' && invDate.trim() !== '';
+  const noteOk   = reason !== 'Other' || note.trim() !== '';
+  const reasonOk = !variance.over || (reason !== '' && !!proof && noteOk);
+  const hasLines = (preview?.lines.length ?? 0) > 0;
+  const ready    = variance.started && invOk && reasonOk && hasLines && !generating;
+
+  // ── Early states (unchanged behaviour) ────────────────────────────────────
   if (!claimIdOrRef) {
     return (
       <section className="rounded-lg bg-secondary p-6">
@@ -60,7 +162,6 @@ export function TotalsPanel({ claimIdOrRef, refreshKey, action }: Props) {
       </section>
     );
   }
-
   if (loading && !preview) {
     return (
       <section className="rounded-lg bg-secondary p-6">
@@ -69,7 +170,6 @@ export function TotalsPanel({ claimIdOrRef, refreshKey, action }: Props) {
       </section>
     );
   }
-
   if (error) {
     return (
       <section className="rounded-lg bg-secondary p-6">
@@ -81,161 +181,301 @@ export function TotalsPanel({ claimIdOrRef, refreshKey, action }: Props) {
       </section>
     );
   }
+  if (!preview || !sys) return null;
 
-  if (!preview) return null;
+  const taxLabel = taxLabelOf(sys.taxComponents);
 
-  const { subtotals, preTaxAmount, adminFee, adminFeeKind, adminFeeTax, tax, total, deductible, appliedDeductible, deductibleExceedsCost, totalDue } = preview;
+  const varianceWords = variance.matches
+    ? 'The shop invoice matches the system total.'
+    : `Shop billed ${$(Math.abs(variance.variance)).replace('-', '')} ${variance.variance > 0 ? 'more than' : 'less than'} the system total.`;
 
-  // Defensive: an older / version-skewed backend may omit appliedDeductible,
-  // totalDue, or deductibleExceedsCost (added with the deductible-cap refinement,
-  // BE commit 4dc7fde). Derive them on the FE — mirroring the BE math — so the
-  // panel never renders "$NaN" against a backend that predates those fields.
-  // When the BE does return them, Number.isFinite passes and its values win.
-  const cappedDeductible = Number.isFinite(appliedDeductible)
-    ? appliedDeductible
-    : Math.min(deductible, Math.max(0, total));
-  const amountDue = Number.isFinite(totalDue)
-    ? totalDue
-    : Math.round((total - cappedDeductible) * 100) / 100;
-  const exceedsCost = deductibleExceedsCost ?? (total > 0 && deductible > total);
+  let hint: string;
+  if (!hasLines) hint = 'Add at least one part before generating an invoice.';
+  else if (!invOk) hint = 'Add the invoice number and date to continue.';
+  else if (variance.over && !reasonOk) hint = 'Variance is over tolerance — add a reason and proof to continue.';
+  else hint = variance.matches ? 'Invoice matches — ready to generate.' : 'Ready to generate.';
 
-  // Hoist the tax regime into the header so the regime is visible at the
-  // top of the panel rather than only inside the per-component dl rows
-  // below. Both seeded rules are named 'default' version=1, so without
-  // this the footer text is identical between AU GST 10% and CA HST 13%
-  // even though the per-row tax lines below already differ. Tax follows
-  // the SHOP's location (the rule's taxBreakdown — Julie, 2026-06-10),
-  // so this label correctly describes the shop's regime regardless of
-  // where the customer lives. tax.components is empty only when the
-  // shop's rule carries no components (e.g. a US shop); the BE emits
-  // zero-amount components even when preTax=0, so the label is present
-  // from first render.
-  const taxLabel = tax.components.length > 0
-    ? tax.components.map((c) => `${c.name} ${c.rate}%`).join(' + ')
-    : null;
+  async function handleGenerate() {
+    if (!onGenerate || !sys) return;
+    const payload: GenerateInvoicePayload = {
+      invoiceNumber: invNum.trim(),
+      invoiceDate:   invDate,
+      shopAmount:    parseFloat(shopAmount) || 0,
+      taxPcts:       sys.taxComponents.map(rateNum),
+      adminFee:      parseFloat(adminFeeStr) || 0,
+      adminFeeTax:   parseFloat(adminFeeTaxStr) || 0,
+      deductible:    parseFloat(deductibleStr) || 0,
+      shopTotal:     variance.shopTotal,
+      systemTotal:   sys.total,
+      variance:      variance.variance,
+      overTolerance: variance.over,
+      reason:        variance.over ? reason : null,
+      note:          reason === 'Other' ? note.trim() : null,
+      proof:         variance.over ? proof : null,
+    };
+    setGenerating(true);
+    try {
+      await onGenerate(payload);
+    } finally {
+      setGenerating(false);
+    }
+  }
 
   return (
     <section className="rounded-lg bg-secondary p-6">
-      {/* flex-wrap + gap so the long QC label ("GST 5% + QST 9.975%")
-          doesn't push the "Totals" h2 off-screen on narrow viewports
-          (parent is overflow-x-hidden so it would otherwise wrap awkwardly
-          rather than scrolling). text-right on the span keeps the
-          metadata column-aligned when it does wrap. */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h2 className="text-lg font-semibold text-foreground">Totals</h2>
         <span className="text-right text-xs text-muted-foreground">
           Rule v{preview.rule.version} — {preview.rule.name}
-          {taxLabel && ` · Tax: ${taxLabel}`}
+          {taxLabel && <> · Tax: <b className="font-semibold text-foreground/80">{taxLabel}</b></>}
         </span>
       </div>
 
-      <dl className="mt-4 grid grid-cols-2 gap-y-1 text-sm">
-        <dt className="text-muted-foreground">Glass</dt>
-        <dd className="text-right text-foreground">{$(subtotals.glass)}</dd>
+      <div className="mt-5 grid grid-cols-1 gap-6 md:grid-cols-2 md:gap-0">
+        {/* ── LEFT: system total (read-only, from the engine) ── */}
+        <div className="md:pr-6" data-testid="system-total-col">
+          <p className="mb-3 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+            System total · what SIMCA calculates
+          </p>
+          <Row label="Materials" value={$(sys.materials)} />
+          <Row label="Labour" value={$(sys.labour)} />
+          <div className="my-2 border-t border-border" />
+          <Row label="Subtotal" value={$(sys.subtotal)} strong />
+          {sys.taxComponents.map((c) => (
+            <Row key={`${c.name}-${c.rate}`} label={`${c.name} (${c.rate}%)`} value={$(c.amount)} />
+          ))}
+          {sys.adminFee > 0 && <Row label="Shop admin fee" value={asDeduction(sys.adminFee)} />}
+          {sys.adminFeeTax > 0 && <Row label="Shop admin fee tax" value={asDeduction(sys.adminFeeTax)} />}
+          {sys.rawDeductible > 0 && (
+            <Row
+              label={`Deductible${sys.exceedsCost ? ' (capped at total)' : ''}`}
+              value={asDeduction(sys.deductible)}
+            />
+          )}
+          <div className="mt-3 flex items-baseline justify-between rounded-lg border border-border bg-accent/40 px-3.5 py-3">
+            <span className="text-sm font-bold text-foreground">System total</span>
+            <span data-testid="system-total-amount" className="text-lg font-extrabold tabular-nums text-foreground">{$(sys.total)}</span>
+          </div>
 
-        <dt className="text-muted-foreground">Adhesive</dt>
-        <dd className="text-right text-foreground">{$(subtotals.adhesive)}</dd>
-
-        <dt className="text-muted-foreground">Moulding</dt>
-        <dd className="text-right text-foreground">{$(subtotals.moulding)}</dd>
-
-        <dt className="text-muted-foreground">Hardware</dt>
-        <dd className="text-right text-foreground">{$(subtotals.hardware)}</dd>
-
-        <dt className="text-muted-foreground">Labour</dt>
-        <dd className="text-right text-foreground">{$(subtotals.labour)}</dd>
-
-        <dt className="text-muted-foreground">Calibration</dt>
-        <dd className="text-right text-foreground">{$(subtotals.calibration)}</dd>
-
-        <dt className="text-muted-foreground">Repair</dt>
-        <dd className="text-right text-foreground">{$(subtotals.repair)}</dd>
-
-        <dt className="mt-2 col-span-2 border-t border-border" />
-
-        <dt className="font-semibold text-foreground">Materials</dt>
-        <dd className="text-right font-semibold text-foreground">{$(subtotals.materials)}</dd>
-
-        <dt className="font-semibold text-foreground">Labour</dt>
-        <dd className="text-right font-semibold text-foreground">{$(subtotals.labor)}</dd>
-
-        {subtotals.credit !== 0 && (
-          <span className="contents">
-            <dt className="font-semibold text-foreground">Adjustments</dt>
-            <dd className="text-right font-semibold text-foreground">{$(subtotals.credit)}</dd>
-          </span>
-        )}
-
-        <dt className="font-semibold text-foreground">Subtotal</dt>
-        <dd className="text-right font-semibold text-foreground">{$(preTaxAmount)}</dd>
-
-        {tax.components.map((c) => (
-          <span key={`${c.name}-${c.rate}`} className="contents">
-            <dt className="text-muted-foreground">{c.name} ({c.rate}%)</dt>
-            <dd className="text-right text-foreground">{$(c.amount)}</dd>
-          </span>
-        ))}
-
-        {/* Work Order / shop-payment view (Akash 2026-07-17): these totals are what
-            TAG pays the shop, so the shop admin fee AND its tax are DEDUCTED (TAG's
-            cut), shown as negative lines after the province tax. The admin fee tax
-            is the region's GST/HST only (exempt PST/QST). The carrier fee (added on
-            the insurer invoice) is a separate document, not shown here. */}
-        {adminFee > 0 && (
-          <span className="contents">
-            <dt className="text-muted-foreground">
-              Admin fee{adminFeeKind === 'REPAIR' ? ' (repair)' : ''}
-            </dt>
-            <dd className="text-right text-foreground">{$(-adminFee)}</dd>
-          </span>
-        )}
-        {!!adminFeeTax && adminFeeTax > 0 && (
-          <span className="contents">
-            <dt className="text-muted-foreground">Admin fee tax</dt>
-            <dd className="text-right text-foreground">{$(-adminFeeTax)}</dd>
-          </span>
-        )}
-
-        <dt className="mt-1 col-span-2 border-t border-border" />
-
-        <dt className="text-base font-semibold text-foreground">Total</dt>
-        <dd className="text-right text-base font-semibold text-foreground">{$(total)}</dd>
-
-        {deductible > 0 && (
-          <>
-            <dt className="text-muted-foreground">
-              Less deductible{exceedsCost ? ' (capped at total)' : ''}
-            </dt>
-            <dd className="text-right text-foreground">{$(-cappedDeductible)}</dd>
-            <dt className="text-base font-semibold text-foreground">Amount due</dt>
-            <dd className="text-right text-base font-semibold text-foreground">{$(amountDue)}</dd>
-          </>
-        )}
-      </dl>
-
-      {/* Julie (2026-07-10): when the deductible exceeds the repair cost the claim
-          does not proceed through insurance — no credit is owed. Flag it so the
-          CSR doesn't submit it as an insurance claim. */}
-      {exceedsCost && (
-        <div className="mt-3 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          <svg className="mt-0.5 size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
-            <line x1="12" y1="9" x2="12" y2="13" />
-            <line x1="12" y1="17" x2="12.01" y2="17" />
-          </svg>
-          <span>
-            Deductible on file ({$(deductible)}) exceeds the repair cost — this
-            claim does not proceed through insurance. The customer pays out of
-            pocket; nothing is owed back.
-          </span>
+          {sys.exceedsCost && (
+            <div className="mt-3 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <svg className="mt-0.5 size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+                <line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
+              </svg>
+              <span>
+                Deductible on file ({$(sys.rawDeductible)}) exceeds the repair cost — this claim does
+                not proceed through insurance. The customer pays out of pocket; nothing is owed back.
+              </span>
+            </div>
+          )}
         </div>
-      )}
 
-      {action && (
-        <div className="mt-5 flex justify-end border-t border-border pt-4">
-          {action}
+        {/* ── RIGHT: shop invoice (editable) ── */}
+        <div className="md:border-l md:border-border md:pl-6" data-testid="shop-invoice-col">
+          <p className="mb-3 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+            Shop invoice · what the shop billed
+          </p>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="Invoice #" required placeholder="e.g. 10482" value={invNum} onChange={(e) => setInvNum(e.target.value)} />
+            <Input label="Date" required type="date" value={invDate} onChange={(e) => setInvDate(e.target.value)} />
+          </div>
+
+          <div className="mt-3">
+            <Input
+              label="Shop amount (pre-tax)"
+              required
+              type="number"
+              step="0.01"
+              inputMode="decimal"
+              leftIcon={<span className="text-sm">$</span>}
+              helperText="Pre-tax total from the shop's invoice."
+              value={shopAmount}
+              onChange={(e) => setShopAmount(e.target.value)}
+            />
+          </div>
+
+          {sys.taxComponents.length > 0 && (
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              {sys.taxComponents.map((c) => (
+                <Input
+                  key={`in-${c.name}`}
+                  label={`${c.name} %`}
+                  type="number"
+                  step="0.001"
+                  inputMode="decimal"
+                  rightIcon={<span className="text-sm">%</span>}
+                  value={rateStr(c)}
+                  onChange={(e) => setTaxOverride((p) => ({ ...p, [c.name]: e.target.value }))}
+                />
+              ))}
+            </div>
+          )}
+
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <Input
+              label="Shop admin fee"
+              type="number"
+              step="0.01"
+              inputMode="decimal"
+              leftIcon={<span className="text-sm">$</span>}
+              value={adminFeeStr}
+              onChange={(e) => setAdminFeeOv(e.target.value)}
+            />
+            <Input
+              label="Shop admin fee tax"
+              type="number"
+              step="0.01"
+              inputMode="decimal"
+              leftIcon={<span className="text-sm">$</span>}
+              value={adminFeeTaxStr}
+              onChange={(e) => setAdminFeeTaxOv(e.target.value)}
+            />
+          </div>
+
+          <div className="mt-3">
+            <Input
+              label="Deductible"
+              type="number"
+              step="0.01"
+              inputMode="decimal"
+              leftIcon={<span className="text-sm">$</span>}
+              value={deductibleStr}
+              onChange={(e) => setDeductibleOv(e.target.value)}
+            />
+          </div>
+
+          {/* Recalc is live; Calculate stays as an explicit trigger (per handoff). */}
+          <Button variant="outline" className="mt-4 w-full" onClick={() => { /* live — no-op */ }}>
+            Calculate
+          </Button>
+
+          <div className="mt-4 border-t border-dashed border-border pt-4">
+            {!variance.started ? (
+              <div className="flex items-center gap-2 rounded-md border border-dashed border-border bg-background/50 p-3.5 text-sm text-muted-foreground">
+                <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" />
+                </svg>
+                Enter the shop amount to compare it against the system total.
+              </div>
+            ) : (
+              <div>
+                <div className="flex items-center justify-between py-1 text-sm text-muted-foreground">
+                  <span>System total</span>
+                  <span className="tabular-nums text-foreground">{$(sys.total)}</span>
+                </div>
+                <div className="flex items-center justify-between py-1 text-sm font-semibold text-foreground">
+                  <span>Shop total</span>
+                  <span className="tabular-nums">{$(variance.shopTotal)}</span>
+                </div>
+
+                <div
+                  className={
+                    'mt-2 flex items-center justify-between rounded-lg border px-3.5 py-2.5 ' +
+                    (variance.over
+                      ? 'border-amber-300 bg-amber-50 text-amber-900'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-700')
+                  }
+                >
+                  <span className="flex items-center gap-2 text-sm font-bold">
+                    {variance.over ? (
+                      <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" /><path d="M12 9v4M12 17h.01" /></svg>
+                    ) : (
+                      <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+                    )}
+                    {variance.over
+                      ? `Over tolerance (±$${tolerance})`
+                      : variance.matches
+                        ? 'Matches system total'
+                        : `Within tolerance (±$${tolerance})`}
+                  </span>
+                  <span className="text-base font-extrabold tabular-nums">{signed(variance.variance)}</span>
+                </div>
+                <p className="mt-1.5 pl-0.5 text-xs text-muted-foreground">{varianceWords}</p>
+
+                {variance.over && (
+                  <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50/60 p-3.5">
+                    <p className="mb-3 flex items-center gap-2 text-xs font-bold text-amber-800">
+                      <svg className="size-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
+                      A reason and proof are required before this invoice can be generated.
+                    </p>
+                    <Select label="Reason for variance" required value={reason} onChange={(e) => setReason(e.target.value)}>
+                      <option value="">Select a reason…</option>
+                      {reasons.map((r) => (
+                        <option key={r} value={r}>{r === 'Other' ? 'Other (add a note)' : r}</option>
+                      ))}
+                    </Select>
+                    {reason === 'Other' && (
+                      <div className="mt-3">
+                        <Input label="Note" required placeholder="Briefly explain the variance" value={note} onChange={(e) => setNote(e.target.value)} />
+                      </div>
+                    )}
+                    <div className="mt-3 flex items-center gap-2 rounded-md border border-dashed border-amber-300 bg-background px-3 py-2 text-sm">
+                      <label
+                        htmlFor="tr-proof"
+                        tabIndex={0}
+                        className="cursor-pointer whitespace-nowrap rounded-md border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}
+                      >
+                        Choose file
+                      </label>
+                      <input
+                        ref={fileRef}
+                        id="tr-proof"
+                        type="file"
+                        accept="image/*,application/pdf"
+                        className="sr-only"
+                        onChange={(e) => setProof(e.target.files?.[0] ?? null)}
+                      />
+                      <span className={'min-w-0 flex-1 truncate ' + (proof ? 'font-semibold text-foreground' : 'italic text-muted-foreground')}>
+                        {proof ? proof.name : 'No proof — image or PDF of the shop invoice'}
+                      </span>
+                      {proof && (
+                        <button
+                          type="button"
+                          className="shrink-0 rounded px-1.5 text-destructive hover:bg-destructive/10"
+                          aria-label="Remove file"
+                          onClick={() => { if (fileRef.current) fileRef.current.value = ''; setProof(null); }}
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {onGenerate && (
+                  <div className="mt-4 flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
+                    <span className="mr-auto max-w-[58%] text-xs text-muted-foreground">{hint}</span>
+                    <Button
+                      onClick={handleGenerate}
+                      disabled={!ready}
+                      isLoading={generating}
+                      leftIcon={
+                        <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" />
+                        </svg>
+                      }
+                    >
+                      Generate Invoice
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
-      )}
+      </div>
     </section>
+  );
+}
+
+function Row({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className={'flex items-baseline justify-between py-1 text-sm ' + (strong ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
+      <span>{label}</span>
+      <span className="tabular-nums text-foreground">{value}</span>
+    </div>
   );
 }

@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { renderWithProviders } from '../../../test-utils';
 import { TotalsPanel } from './TotalsPanel';
 import { claimsApi } from '../api/claims.api';
@@ -31,16 +31,21 @@ const bcaaPreview = (over: Partial<Record<string, unknown>> = {}) => ({
   ...over,
 });
 
-describe('TotalsPanel — admin fee GST tax line', () => {
-  it('shows the "Admin fee tax (GST)" line so the rows reconcile to the total', async () => {
+describe('TotalsPanel — admin fee GST tax line (left "System total" column)', () => {
+  it('shows the admin-fee + admin-fee-tax deduction lines so the rows reconcile to the system total', async () => {
     (claimsApi.getPricingPreview as ReturnType<typeof vi.fn>).mockResolvedValue(bcaaPreview());
     renderWithProviders(<TotalsPanel claimIdOrRef="BC-1" refreshKey={0} />);
 
-    expect(await screen.findByText(/admin fee tax/i)).toBeInTheDocument();
-    expect(screen.getByText('-$15.00')).toBeInTheDocument(); // shop admin fee DEDUCTED (WO view)
-    expect(screen.getByText('-$0.75')).toBeInTheDocument();  // admin GST DEDUCTED (5% of $15)
-    expect(screen.getByText('$35.88')).toBeInTheDocument();  // province HST (13% of glass, admin excluded)
-    expect(screen.getByText('$296.13')).toBeInTheDocument(); // WO total = 276 + 35.88 − 15 − 0.75
+    // Scope to the left column — labels like "Shop admin fee tax" also appear as
+    // field labels in the right (shop invoice) column.
+    const sysCol = within(await screen.findByTestId('system-total-col'));
+    expect(sysCol.getByText(/shop admin fee tax/i)).toBeInTheDocument();
+    expect(sysCol.getByText('-$15.00')).toBeInTheDocument(); // shop admin fee DEDUCTED (WO view)
+    expect(sysCol.getByText('-$0.75')).toBeInTheDocument();  // admin GST DEDUCTED (5% of $15)
+    expect(sysCol.getByText('$35.88')).toBeInTheDocument();  // province HST (13% of glass, admin excluded)
+    // System total = 276 + 35.88 − 15 − 0.75 (deductible 0)
+    expect(sysCol.getByText('$296.13')).toBeInTheDocument();
+    expect(sysCol.getByText('System total')).toBeInTheDocument();
   });
 
   it('hides the admin-tax line when the backend omits adminFeeTax (version skew)', async () => {
@@ -49,7 +54,8 @@ describe('TotalsPanel — admin fee GST tax line', () => {
     );
     renderWithProviders(<TotalsPanel claimIdOrRef="BC-2" refreshKey={0} />);
 
-    expect(await screen.findByText('Total')).toBeInTheDocument();
-    expect(screen.queryByText(/admin fee tax/i)).not.toBeInTheDocument();
+    const sysCol = within(await screen.findByTestId('system-total-col'));
+    expect(sysCol.getByText('System total')).toBeInTheDocument();
+    expect(sysCol.queryByText(/shop admin fee tax/i)).not.toBeInTheDocument();
   });
 });
