@@ -71,6 +71,7 @@ const KIND_META: Record<ClaimDocumentKind, { label: string; dot: string; text: s
   INVOICE_ANNEXURE:   { label: 'Invoice / annexure', dot: 'bg-blue-500',     text: 'text-blue-700' },
   // Teal — NOT violet (violet is reserved for the INVOICED status pill).
   CALIBRATION_REPORT: { label: 'Calibration report', dot: 'bg-[#0E7C86]',    text: 'text-[#0E7C86]' },
+  SHOP_INVOICE_PROOF: { label: 'Shop invoice proof',  dot: 'bg-amber-500',    text: 'text-amber-700' },
   PHOTO:              { label: 'Photo',               dot: 'bg-green-500',    text: 'text-green-700' },
   OTHER:              { label: 'Other',               dot: 'bg-gray-400',     text: 'text-muted-foreground' },
 };
@@ -700,7 +701,10 @@ function KindMenu({ onPick }: { onPick: (k: ClaimDocumentKind) => void }) {
       </button>
       {open && (
         <div role="menu" className="absolute right-0 z-10 mt-1 w-44 overflow-hidden rounded-md border border-border bg-background py-1 shadow-lg">
-          {CLAIM_DOCUMENT_KINDS.map((k) => {
+          {/* SHOP_INVOICE_PROOF is set programmatically by the totals
+              reconciliation flow (the "Generate Invoice" over-tolerance proof),
+              so it's never offered as a manual document type here. */}
+          {CLAIM_DOCUMENT_KINDS.filter((k) => k !== 'SHOP_INVOICE_PROOF').map((k) => {
             const meta = KIND_META[k];
             return (
               <button

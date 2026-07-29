@@ -55,7 +55,7 @@ import { DocumentsSection } from '../components/DocumentsSection';
 import { AddNagsModal } from '../components/AddNagsModal';
 import { AccessoryWizard } from '../components/AccessoryWizard';
 import { AddCalibrationModal } from '../components/AddCalibrationModal';
-import { TotalsPanel } from '../components/TotalsPanel';
+import { TotalsPanel, type GenerateInvoicePayload } from '../components/TotalsPanel';
 import { ErrorBoundary } from '../../../components/ErrorBoundary';
 import { useClaimCopyBlocks } from '../hooks/useClaimCopyBlocks';
 import type { ClaimDetail } from '../types/claim-detail.types';
@@ -2208,28 +2208,70 @@ export function PartsAndInvoiceTab({
     setRefreshKey((k) => k + 1);
   };
 
+  // Caches the uploaded proof doc id keyed by the File's identity, so a retry
+  // after a partial failure re-uses the existing Blob upload instead of creating
+  // a duplicate document. A different claim/pick is a different File object.
+  const uploadedProofRef = useRef<{ file: File; id: string } | null>(null);
+
   // Generate the system invoice from the claim's parts (BE recomputes totals;
   // one invoice per claim, number kept on re-generate). Fired by the Totals
   // panel's "Generate Invoice" once its variance gate is satisfied. The panel
   // awaits this and clears its own loading state in a finally, so errors are
   // toasted (not rethrown) to avoid an unhandled rejection.
   //
-  // The onGenerate payload (shop amount / bill date / variance / reason / note /
-  // proof) is not consumed yet — Phase 2 will take it as a param and persist the
-  // shop-invoice reconciliation record + upload the proof to Azure Blob. The
-  // SHOP's bill date deliberately does NOT become the system invoice date (the
-  // BE dates the system INV record at generation).
-  const handleGenerateInvoice = async () => {
+  // Order matters: the shop-invoice reconciliation (short-pay / audit record +
+  // its over-tolerance proof) is persisted BEFORE the status-flipping invoice
+  // generation, so a failure there leaves a clean, retryable state (claim not
+  // yet INVOICED). The SHOP's bill date deliberately does NOT become the system
+  // invoice date (the BE dates the system INV record at generation).
+  const handleGenerateInvoice = async (payload: GenerateInvoicePayload) => {
     if (!claimIdOrRef) return;
     try {
+      // 1. Upload the over-tolerance proof first (if any), re-using a prior
+      //    upload on retry so we don't duplicate the Blob doc.
+      let proofDocumentId: string | undefined;
+      if (payload.proof) {
+        if (uploadedProofRef.current?.file === payload.proof) {
+          proofDocumentId = uploadedProofRef.current.id;
+        } else {
+          const doc = await claimsApi.uploadDocument(
+            claimIdOrRef, payload.proof, 'SHOP_INVOICE_PROOF',
+          );
+          proofDocumentId = doc.id;
+          uploadedProofRef.current = { file: payload.proof, id: doc.id };
+        }
+      }
+
+      // 2. Record the shop-invoice reconciliation (one record per claim; the BE
+      //    upserts). Empty bill number/date are omitted (the BE date validator
+      //    rejects '').
+      await claimsApi.recordShopInvoice(claimIdOrRef, {
+        shopInvoiceNumber: payload.invoiceNumber.trim() || undefined,
+        shopInvoiceDate:   payload.invoiceDate.trim() || undefined,
+        shopAmount:        payload.shopAmount,
+        taxPcts:           payload.taxPcts,
+        adminFee:          payload.adminFee,
+        adminFeeTax:       payload.adminFeeTax,
+        deductible:        payload.deductible,
+        shopTotal:         payload.shopTotal,
+        systemTotal:       payload.systemTotal,
+        variance:          payload.variance,
+        overTolerance:     payload.overTolerance,
+        reason:            payload.reason ?? undefined,
+        note:              payload.note ?? undefined,
+        proofDocumentId,
+      });
+
+      // 3. Generate the SYSTEM invoice (commit — flips status to INVOICED).
       const invoice = await claimsApi.generateInvoice(claimIdOrRef, {});
       toast.success(
         `Invoice ${invoice.invoiceNumber} — total $${invoice.totalSum.toFixed(2)}`,
         { duration: 8000 },
       );
       void refresh();
-      // Best-effort PDF hand-off (invoice is already saved server-side, so a
-      // download failure must not surface as a generate failure).
+
+      // 4. Best-effort PDF hand-off (invoice is already saved server-side, so a
+      //    download failure must not surface as a generate failure).
       try {
         await claimsApi.downloadWorkOrderPdf(claimIdOrRef);
       } catch {

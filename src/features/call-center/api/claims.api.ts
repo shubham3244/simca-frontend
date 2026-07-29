@@ -546,6 +546,24 @@ export const claimsApi = {
     return env.data;
   },
 
+  /**
+   * Record the SHOP's actual billed invoice + the variance vs the system total
+   * (short-pay / audit reconciliation — the Totals panel's right side). One
+   * active record per claim; re-POSTing updates it. When `overTolerance` is
+   * true the BE requires `reason` + `proofDocumentId` (upload the proof via
+   * uploadDocument(kind='SHOP_INVOICE_PROOF') first, then pass its id here).
+   */
+  async recordShopInvoice(
+    idOrControlNo: string,
+    input:         RecordShopInvoiceInput,
+  ): Promise<ShopInvoiceRecord> {
+    const env = await apiClient.post<Envelope<ShopInvoiceRecord>>(
+      `/claims/${encodeURIComponent(idOrControlNo)}/shop-invoice`,
+      input,
+    );
+    return env.data;
+  },
+
   // ── Sprint 3.12 — claim documents (Azure Blob) ─────────────────────────────
 
   /** List the (non-deleted) documents attached to a claim. */
@@ -664,6 +682,8 @@ export const claimsApi = {
 export const CLAIM_DOCUMENT_KINDS = [
   'CALIBRATION_REPORT',
   'INVOICE_ANNEXURE',
+  // Over-tolerance proof for a shop-invoice reconciliation (short-pay/audit).
+  'SHOP_INVOICE_PROOF',
   'PHOTO',
   'OTHER',
 ] as const;
@@ -712,6 +732,38 @@ export interface GeneratedInvoice {
   taxBreakdown:  ComputedTaxComponent[];
   batchNo:       string | null;
   exportedAt:    string | null;
+}
+
+/** Payload for recordShopInvoice — mirrors the BE RecordShopInvoiceDto.
+ *  adminFee/adminFeeTax/deductible are SIGNED (deductions carry a negative);
+ *  variance = shopTotal − systemTotal (can be negative = short pay). */
+export interface RecordShopInvoiceInput {
+  shopInvoiceNumber?: string;
+  shopInvoiceDate?:   string;
+  shopAmount:         number;
+  /** One tax % per system tax component, in the panel's display order. */
+  taxPcts:            number[];
+  adminFee:           number;
+  adminFeeTax:        number;
+  deductible:         number;
+  shopTotal:          number;
+  systemTotal:        number;
+  variance:           number;
+  overTolerance:      boolean;
+  reason?:            string;
+  note?:              string;
+  proofDocumentId?:   string;
+}
+
+export interface ShopInvoiceRecord {
+  id:              string;
+  claimId:         string;
+  shopTotal:       number;
+  systemTotal:     number;
+  variance:        number;
+  overTolerance:   boolean;
+  reason:          string | null;
+  proofDocumentId: string | null;
 }
 
 // ── Sprint 3 types ─────────────────────────────────────────────────────────

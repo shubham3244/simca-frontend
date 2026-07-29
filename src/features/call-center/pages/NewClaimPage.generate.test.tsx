@@ -18,6 +18,8 @@ vi.mock('../api/claims.api', () => ({
   claimsApi: {
     getPricingPreview:    vi.fn(),
     generateInvoice:      vi.fn(),
+    recordShopInvoice:    vi.fn(),
+    uploadDocument:       vi.fn(),
     downloadWorkOrderPdf: vi.fn().mockResolvedValue(undefined),
     listDocuments:        vi.fn(),
     removePart:           vi.fn(),
@@ -56,10 +58,25 @@ async function driveToGeneratable() {
   return gen;
 }
 
+// 200 + GST 5 + PST 7 = 224 vs system 112 → +112, over the ±$20 tolerance, so a
+// reason + proof are required before Generate enables.
+async function driveToOverTolerance() {
+  const shopCol = within(await screen.findByTestId('shop-invoice-col'));
+  fireEvent.change(shopCol.getByLabelText(/shop amount/i), { target: { value: '200' } });
+  fireEvent.change(shopCol.getByLabelText(/invoice #/i), { target: { value: '555' } });
+  fireEvent.change(await screen.findByLabelText(/reason for variance/i), { target: { value: 'Tax or fee discrepancy' } });
+  const file = new File(['x'], 'shop-invoice.pdf', { type: 'application/pdf' });
+  fireEvent.change(screen.getByLabelText(/upload proof of the shop invoice/i), { target: { files: [file] } });
+  const gen = screen.getByRole('button', { name: /generate invoice/i });
+  await waitFor(() => expect(gen).toBeEnabled());
+  return { gen, file };
+}
+
 describe('PartsAndInvoiceTab.handleGenerateInvoice — live Generate path', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     (claimsApi.getPricingPreview as ReturnType<typeof vi.fn>).mockResolvedValue(preview());
+    (claimsApi.recordShopInvoice as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'sir1', variance: 0, overTolerance: false });
   });
 
   it('generates the system invoice with ({}) — not the shop bill date — and toasts success', async () => {
@@ -68,6 +85,12 @@ describe('PartsAndInvoiceTab.handleGenerateInvoice — live Generate path', () =
     fireEvent.click(await driveToGeneratable());
     await waitFor(() => expect(claimsApi.generateInvoice).toHaveBeenCalledWith('WC-1', {}));
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    // Within tolerance → the reconciliation is recorded (no proof) with the
+    // shop's own invoice number, and no proof upload happens.
+    expect(claimsApi.recordShopInvoice).toHaveBeenCalledWith('WC-1', expect.objectContaining({
+      overTolerance: false, shopInvoiceNumber: '555',
+    }));
+    expect(claimsApi.uploadDocument).not.toHaveBeenCalled();
   });
 
   it('swallows a generateInvoice failure (no rethrow) and toasts the error', async () => {
@@ -77,5 +100,53 @@ describe('PartsAndInvoiceTab.handleGenerateInvoice — live Generate path', () =
     fireEvent.click(gen);
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('boom'));
     await waitFor(() => expect(gen).toBeEnabled()); // generating cleared in finally — not stuck
+  });
+
+  it('over tolerance: uploads the proof, records the reconciliation with it, THEN generates', async () => {
+    (claimsApi.generateInvoice as ReturnType<typeof vi.fn>).mockResolvedValue({ invoiceNumber: 'INV-2', totalSum: 224 });
+    (claimsApi.uploadDocument as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'doc-9', name: 'shop-invoice.pdf' });
+    renderWithProviders(<PartsAndInvoiceTab {...baseProps()} />);
+    const { gen, file } = await driveToOverTolerance();
+    fireEvent.click(gen);
+
+    await waitFor(() => expect(claimsApi.generateInvoice).toHaveBeenCalledWith('WC-1', {}));
+    expect(claimsApi.uploadDocument).toHaveBeenCalledWith('WC-1', file, 'SHOP_INVOICE_PROOF');
+    expect(claimsApi.recordShopInvoice).toHaveBeenCalledWith('WC-1', expect.objectContaining({
+      overTolerance: true, reason: 'Tax or fee discrepancy', proofDocumentId: 'doc-9', shopInvoiceNumber: '555',
+    }));
+    // Proof upload + reconciliation happen BEFORE the status-flipping generate.
+    const up  = (claimsApi.uploadDocument   as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0];
+    const rec = (claimsApi.recordShopInvoice as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0];
+    const gn  = (claimsApi.generateInvoice   as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0];
+    expect(up).toBeLessThan(rec);
+    expect(rec).toBeLessThan(gn);
+  });
+
+  it('a reconciliation failure aborts BEFORE generate (clean, retryable) and toasts', async () => {
+    (claimsApi.uploadDocument as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'doc-9' });
+    (claimsApi.recordShopInvoice as ReturnType<typeof vi.fn>).mockRejectedValue({ message: 'reconcile boom' });
+    renderWithProviders(<PartsAndInvoiceTab {...baseProps()} />);
+    const { gen } = await driveToOverTolerance();
+    fireEvent.click(gen);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('reconcile boom'));
+    expect(claimsApi.generateInvoice).not.toHaveBeenCalled(); // status NOT flipped
+    await waitFor(() => expect(gen).toBeEnabled());            // retryable
+  });
+
+  it('retry after a post-upload failure re-uses the proof (no duplicate upload)', async () => {
+    (claimsApi.uploadDocument as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'doc-9' });
+    (claimsApi.recordShopInvoice as ReturnType<typeof vi.fn>)
+      .mockRejectedValueOnce({ message: 'boom' })
+      .mockResolvedValueOnce({ id: 'sir1', overTolerance: true, variance: 112 });
+    (claimsApi.generateInvoice as ReturnType<typeof vi.fn>).mockResolvedValue({ invoiceNumber: 'INV-2', totalSum: 224 });
+    renderWithProviders(<PartsAndInvoiceTab {...baseProps()} />);
+    const { gen } = await driveToOverTolerance();
+
+    fireEvent.click(gen);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('boom'));
+    fireEvent.click(gen); // retry — same File object, so the upload is re-used
+    await waitFor(() => expect(claimsApi.generateInvoice).toHaveBeenCalled());
+    expect(claimsApi.uploadDocument).toHaveBeenCalledTimes(1);
+    expect(claimsApi.recordShopInvoice).toHaveBeenCalledTimes(2);
   });
 });
