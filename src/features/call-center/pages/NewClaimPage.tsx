@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   useForm,
   Controller,
@@ -35,7 +35,13 @@ import {
 } from '../../../lib/locations';
 import { claimsApi } from '../api/claims.api';
 import { customersApi } from '../api/customers.api';
-import { shopsApi, type ShopSummary } from '../api/shops.api';
+import { shopsApi, type ShopSummary, type NearbyShopsResult } from '../api/shops.api';
+import {
+  ShopLocatorField,
+  ShopPickerModal,
+  type AssignedShop,
+  type ShopLocatorShop,
+} from '../components/ShopLocatorField';
 import { allowedNextStatuses } from '../utils/claimStatusTransitions';
 import { checkPolicyNumber } from '../utils/carrierPolicyValidators';
 import { checkPolicyDates } from '../utils/policyDateValidators';
@@ -341,9 +347,10 @@ export function NewClaimPage() {
   const canEditStatus = role === 'CSR' || role === 'MANAGER' || role === 'ADMIN';
   const [sendOpen, setSendOpen]     = useState(false);
   const [shops, setShops]           = useState<ShopSummary[]>([]);
-  const [shopsLoading, setShopsLoading] = useState(true);
   const isSaved = savedClaim !== null;
 
+  // The ranked full list (preferred ★, then usage) — feeds the locator's
+  // "pick from the full list" escape and the assigned-shop name fallback.
   useEffect(() => {
     let cancelled = false;
     shopsApi
@@ -356,10 +363,6 @@ export function NewClaimPage() {
         if (cancelled) return;
         const message = (err as { message?: string })?.message ?? 'Failed to load shops';
         toast.error(message);
-      })
-      .finally(() => {
-        if (cancelled) return;
-        setShopsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -421,6 +424,139 @@ export function NewClaimPage() {
       setValue('customerProvinceState', '', { shouldDirty: false });
     }
   }, [watchedCountry, watchedProvince, setValue]);
+
+  // ── Shop locator (Sprint 5) ───────────────────────────────────────────────
+  // Nearest-first shop picker over the imported shop network. The customer's
+  // location anchors a server-side geocode + haversine ranking; assigning a
+  // shop records the distance snapshot on the claim ("at assignment").
+  const watchedStreet = watch('customerAddress');
+  const watchedCity   = watch('customerCity');
+  const watchedPostal = watch('customerPostalCode');
+  const customerLocation = useMemo(() => {
+    const street   = watchedStreet.trim();
+    const city     = watchedCity.trim();
+    const prov     = watchedProvince.trim();
+    const postal   = watchedPostal.trim();
+    const cityProv = city !== '' && prov !== '' ? `${city}, ${prov}` : '';
+    // The minimum geocodable anchor is a postal code OR city + province; a
+    // street address alone is too ambiguous to anchor a distance search.
+    if (postal === '' && cityProv === '') return null;
+    return [street, cityProv, postal].filter((s) => s !== '').join(', ');
+  }, [watchedStreet, watchedCity, watchedProvince, watchedPostal]);
+
+  const [pickerOpen,      setPickerOpen]      = useState(false);
+  const [pickerPlainList, setPickerPlainList] = useState(false);
+  const [pickerSearching, setPickerSearching] = useState(false);
+  const [pickerRadius,    setPickerRadius]    = useState(25);
+  const [pickerResult,    setPickerResult]    = useState<NearbyShopsResult | null>(null);
+  const [pickerError,     setPickerError]     = useState<string | null>(null);
+  // What the CSR assigned + the anchor the distance was measured against —
+  // drives the field's "at assignment" display and the stale-distance warning.
+  const [assignedShopInfo, setAssignedShopInfo] = useState<AssignedShop | null>(null);
+  const [anchorAtAssign,   setAnchorAtAssign]   = useState<string | null>(null);
+
+  const runNearbySearch = async (radiusKm: number) => {
+    if (!customerLocation) return;
+    setPickerSearching(true);
+    try {
+      const res = await shopsApi.nearby(customerLocation, radiusKm);
+      setPickerResult(res);
+      setPickerError(null);
+      setPickerRadius(radiusKm);
+      setPickerPlainList(false);
+      setPickerOpen(true);
+    } catch (err) {
+      // 422 (couldn't geocode) and 5xx (lookup service down) both land on the
+      // picker's search-failed state — its copy covers both causes, and the
+      // footer says "Search didn't run" either way.
+      setPickerError(
+        (err as { message?: string })?.message ?? 'The location service is unavailable right now.',
+      );
+      setPickerResult(null);
+      setPickerPlainList(false);
+      setPickerOpen(true);
+    } finally {
+      setPickerSearching(false);
+    }
+  };
+
+  const openFullList = () => {
+    setPickerPlainList(true);
+    setPickerError(null);
+    setPickerOpen(true);
+  };
+
+  // The plain full list (no distances) — the save-tier escape hatch (a claim is
+  // savable before the customer's address is collected) and the search-failed
+  // recovery. Same ranking as the old dropdown: preferred (★), then usage.
+  const fullListShops: ShopLocatorShop[] = useMemo(
+    () =>
+      shops.map((s, i) => ({
+        id:         s.id,
+        name:       s.priority > 0 ? `★ ${s.name}` : s.name,
+        address:    s.jobCount > 0 ? `${s.jobCount} job${s.jobCount === 1 ? '' : 's'} completed` : null,
+        distanceKm: null,
+        network:    null,
+        rank:       i + 1,
+      })),
+    [shops],
+  );
+
+  const nearbyPickerShops: ShopLocatorShop[] = useMemo(
+    () =>
+      (pickerResult?.items ?? []).map((s, i) => ({
+        id:         s.id,
+        name:       s.name,
+        address:
+          [s.address, [s.city, s.province].filter(Boolean).join(' '), s.postalCode]
+            .filter(Boolean)
+            .join(', ') || null,
+        distanceKm: s.distanceKm,
+        network:    s.network,
+        rank:       i + 1,
+      })),
+    [pickerResult],
+  );
+
+  const handleAssignShop = (shop: ShopLocatorShop) => {
+    setValue('shopId', shop.id, { shouldDirty: true, shouldValidate: true });
+    setAssignedShopInfo({
+      id:         shop.id,
+      name:       shop.name,
+      address:    shop.distanceKm != null ? shop.address : null, // full-list "N jobs" line isn't an address
+      distanceKm: shop.distanceKm,
+      network:    shop.network,
+    });
+    setAnchorAtAssign(shop.distanceKm != null ? customerLocation : null);
+    setPickerOpen(false);
+  };
+
+  // Edit mode / after save: seed the assigned display from the claim (joined
+  // workshopName + the persisted distance snapshot). Keep the CSR's richer
+  // in-session pick (it carries the address) when the ids already match.
+  useEffect(() => {
+    if (!savedClaim?.shopId) return;
+    const { shopId, workshopName, shopDistanceKm } = savedClaim;
+    setAssignedShopInfo((prev) =>
+      prev?.id === shopId
+        ? prev
+        : {
+            id:         shopId,
+            name:       workshopName || 'Assigned shop',
+            address:    null,
+            distanceKm: shopDistanceKm,
+            network:    null,
+          },
+    );
+  }, [savedClaim]);
+
+  // Stale-distance warning: the customer's location no longer matches what the
+  // distance was measured against. Only knowable for in-session assignments
+  // (loaded claims don't carry their original anchor).
+  const staleDistance =
+    assignedShopInfo?.distanceKm != null &&
+    anchorAtAssign !== null &&
+    customerLocation !== anchorAtAssign;
 
   // Edit-mode load — when the URL has a :controlNo, fetch that claim,
   // hydrate the form, and flip into edit mode. Runs once on mount.
@@ -646,6 +782,12 @@ export function NewClaimPage() {
       shopId:     values.shopId,
       customerId: customer.id,
       source:     values.source,
+      // Locator snapshot — only when THIS shopId came from the nearest-first
+      // picker with a computed distance (manual/full-list picks send nothing).
+      shopDistanceKm:
+        assignedShopInfo?.id === values.shopId && assignedShopInfo.distanceKm != null
+          ? assignedShopInfo.distanceKm
+          : undefined,
       ...claimUpdatableFields,
     });
     // Sync the ref BEFORE the setState commits so the coalescing replay sees the
@@ -934,19 +1076,25 @@ export function NewClaimPage() {
                 control={control}
                 lockCreationFields={isSaved}
               />
-              <WorkshopSection
-                register={register}
-                errors={errors}
-                shops={shops}
-                shopsLoading={shopsLoading}
-                lockCreationFields={isSaved}
-              />
               <CustomerInformationSection
                 register={register}
                 errors={errors}
                 control={control}
                 setValue={setValue}
                 customerCountry={watchedCountry as CountryCode | ''}
+              />
+              {/* Shop AFTER Customer Information — the locator anchors on the
+                  customer's location, so location must be captured first. */}
+              <WorkshopSection
+                register={register}
+                errors={errors}
+                customerLocation={customerLocation}
+                assignedShop={assignedShopInfo}
+                searching={pickerSearching}
+                locked={isSaved}
+                staleDistance={staleDistance}
+                onFindShops={() => void runNearbySearch(pickerRadius)}
+                onOpenFullList={openFullList}
               />
               <VehicleInformationSection
                 register={register}
@@ -1066,6 +1214,29 @@ export function NewClaimPage() {
         onClose={() => setAbortOpen(false)}
         onConfirm={handleAbortConfirm}
       />
+
+      {pickerOpen && (
+        <ShopPickerModal
+          anchorAddress={pickerResult?.anchor ?? customerLocation ?? ''}
+          shops={pickerPlainList ? fullListShops : nearbyPickerShops}
+          radiusKm={pickerRadius}
+          nearestBeyondKm={pickerResult?.nearestBeyondKm ?? null}
+          searchError={pickerPlainList ? null : pickerError}
+          plainList={pickerPlainList}
+          loading={pickerSearching}
+          onRadiusChange={pickerPlainList ? undefined : (km) => void runNearbySearch(km)}
+          onAssign={handleAssignShop}
+          onClose={() => setPickerOpen(false)}
+          // "Change" / "Edit address & retry" → back to the form to fix the
+          // customer's location (the anchor lives there, not in the modal).
+          onChangeAddress={() => setPickerOpen(false)}
+          onOpenFullList={openFullList}
+          onShowNearestBeyond={() => {
+            const beyond = pickerResult?.nearestBeyondKm;
+            if (beyond != null) void runNearbySearch(Math.ceil(beyond + 1));
+          }}
+        />
+      )}
 
       {savedClaim && (
         <SendWorkOrderModal
@@ -1394,65 +1565,68 @@ export function ClaimInformationSection({
   );
 }
 
-/** The shop sits near the top of the form, with the claim setup and before
- *  Customer Information. (It was briefly moved below Customer to support a
- *  proximity / nearest-shop picker — choosing the shop by distance to the
- *  customer's location — but that feature isn't being built: distance ranking /
- *  in-network filtering need Shop location + carrier-network data the backend
- *  doesn't have yet, see the shop-locator note. So the shop is back in its
- *  original place, and the shopId stays a SAVE-tier requirement.) In edit mode
- *  the shop is creation-only and rendered read-only. */
+/** The Shop field — the locator (Sprint 5). Sits BELOW Customer Information:
+ *  the nearest-first search anchors on the customer's location, so location is
+ *  captured first. "Find nearby shops" is gated on a geocodable location
+ *  (postal OR city + province); the always-enabled "pick from the full list"
+ *  escape keeps shopId reachable WITHOUT a location, because shopId is a
+ *  SAVE-tier requirement while the customer address is SEND-tier — gating the
+ *  only shop path on location would silently make location save-required
+ *  (the 2026-07-09 finding; TODO(product): Akash/Julie may tighten this).
+ *  shopId stays creation-only (UpdateClaimDto rejects it), so edit mode
+ *  renders the assignment read-only. */
 export function WorkshopSection({
   register,
   errors,
-  shops,
-  shopsLoading,
-  lockCreationFields,
+  customerLocation,
+  assignedShop,
+  searching,
+  locked,
+  staleDistance,
+  onFindShops,
+  onOpenFullList,
 }: RegisterProps & {
-  shops:              ShopSummary[];
-  shopsLoading:       boolean;
-  /** When true (edit mode) the shop is read-only — it's creation-only on the
-   *  BE (UpdateClaimDto rejects it) so the UI must prevent edits. */
-  lockCreationFields: boolean;
+  customerLocation: string | null;
+  assignedShop:     AssignedShop | null;
+  searching:        boolean;
+  /** Edit mode — the shop is creation-only on the BE, render read-only. */
+  locked:           boolean;
+  /** Customer location changed after the distance was measured. */
+  staleDistance:    boolean;
+  onFindShops:      () => void;
+  onOpenFullList:   () => void;
 }) {
   return (
     <Section
       title="Workshop / Shop"
       description={
-        lockCreationFields
+        locked
           ? 'The shop assigned to this claim (set at creation and not editable).'
-          : 'Choose the shop for this claim — preferred (★) and most-used shops are listed first.'
+          : 'Assigned from the shop network near the customer — uses the customer location entered above.'
       }
     >
       <div className="md:col-span-2">
-        <Select
-          label="Workshop/Shop"
-          required
-          disabled={shopsLoading || lockCreationFields}
-          title={
-            lockCreationFields
-              ? 'Shop is set at claim creation and cannot be changed.'
-              : undefined
-          }
-          error={errors.shopId?.message}
-          {...register('shopId', { required: 'Workshop/Shop is required' })}
-        >
-          <option value="">
-            {shopsLoading
-              ? 'Loading shops…'
-              : shops.length === 0
-                ? 'No shops available'
-                : 'Select shop…'}
-          </option>
-          {shops.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.priority > 0 ? '★ ' : ''}
-              {s.jobCount > 0
-                ? `${s.name} — ${s.jobCount} ${s.jobCount === 1 ? 'job' : 'jobs'}`
-                : s.name}
-            </option>
-          ))}
-        </Select>
+        <ShopLocatorField
+          customerLocation={customerLocation}
+          assignedShop={assignedShop}
+          searching={searching}
+          locked={locked}
+          onFindShops={onFindShops}
+          onOpenFullList={onOpenFullList}
+        />
+        {/* shopId lives in the form via this hidden registered input; the
+            picker assigns it with setValue({ shouldValidate }) so the required
+            rule still gates the save checklist. */}
+        <input type="hidden" {...register('shopId', { required: 'Workshop/Shop is required' })} />
+        {errors.shopId && (
+          <p className="mt-1.5 text-xs font-medium text-destructive">{errors.shopId.message}</p>
+        )}
+        {staleDistance && !locked && (
+          <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">
+            The customer’s location changed after this shop was assigned — the distance shown was
+            measured at assignment. Use “Change shop” to re-check.
+          </p>
+        )}
       </div>
     </Section>
   );

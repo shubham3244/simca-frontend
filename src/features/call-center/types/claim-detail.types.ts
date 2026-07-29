@@ -114,6 +114,9 @@ export interface ClaimDetail {
   source: ClaimSource;
   carrier: string;
   workshopName: string;
+  /** Locator snapshot: straight-line km customer→shop at the moment of
+   *  assignment. Null for legacy/manual assignments (FE hides the badge). */
+  shopDistanceKm: number | null;
   claimNumber: string;
   policyNumber: string;
   effectiveDate: string;

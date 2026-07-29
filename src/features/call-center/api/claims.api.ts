@@ -39,6 +39,12 @@ export interface CreateClaimInput {
    *  workshop dropdown on create. The BE CreateClaimDto accepts it; for
    *  shop-scoped callers the tenant extension overrides it anyway. */
   shopId?:             string;
+  /** Locator assignment snapshot: straight-line km customer→shop at the moment
+   *  the CSR assigned it via the nearest-first picker. Omitted for manual /
+   *  full-list assignments (no distance ran). Create-only, like shopId. */
+  shopDistanceKm?:     number;
+  /** IN_NETWORK / OUT_OF_NETWORK / PREFERRED — phase 2 (no network data yet). */
+  shopNetworkStatus?:  string;
   carrier:             string;
   source?:             'CSR' | 'CUSTOMER' | 'WORKSHOP' | 'API';
   claimNumber?:        string;
@@ -100,6 +106,9 @@ interface BeClaimDetail {
   /** Joined Shop.name — set on every findById response (Sprint 3). May be
    *  empty string on legacy rows that didn't include the relation. */
   workshopName:          string;
+  /** Locator snapshot: km at assignment (Decimal serialised). Null for
+   *  legacy/manual assignments. */
+  shopDistanceKm:        string | number | null;
   controlNo:             string;
   status:                string;
   source:                string;
@@ -189,6 +198,7 @@ function adaptClaimDetail(be: BeClaimDetail): ClaimDetail {
     source:       (be.source as ClaimDetail['source']) ?? 'CSR',
     carrier:      be.carrier,
     workshopName: be.workshopName ?? '',
+    shopDistanceKm: be.shopDistanceKm == null ? null : Number(be.shopDistanceKm),
     claimNumber:  be.claimNumber  ?? '',
     policyNumber: be.policyNumber ?? '',
     effectiveDate: be.effectiveDate ?? '',

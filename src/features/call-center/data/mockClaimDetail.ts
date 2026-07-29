@@ -6,6 +6,7 @@ export const mockClaimDetail: ClaimDetail = {
   source: 'CSR',
   carrier: 'State Farm',
   workshopName: 'AutoGlass Pro',
+  shopDistanceKm: null,
   claimNumber: 'CLM-2024-12345',
   policyNumber: 'POL-2024-12345',
   effectiveDate: '2026-04-13',
