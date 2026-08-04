@@ -67,9 +67,15 @@ test.describe('claim control number in the browser', () => {
 
     await page.goto(`/call-center/claims/${controlNo}`);
     await expect(page).toHaveURL(new RegExp(`/claims/${controlNo}$`));
-    await expect(page.locator('body')).not.toContainText(/not found/i, { timeout: 15_000 });
-    await expect(page.getByText(controlNo, { exact: false }).first())
-      .toBeVisible({ timeout: 20_000 });
+
+    // Wait for CLAIM DATA, not just the shell. This page is NewClaimPage in edit
+    // mode, so an empty "New Claim" form with "0 of 6 done" renders immediately
+    // while the fetch is still in flight — a screenshot taken at that moment looked
+    // exactly like a broken deep link. Asserting on the loaded record instead of
+    // merely "the number appears somewhere" is what makes this test meaningful.
+    await expect(page.getByRole('heading', { name: controlNo })).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('input[name="customerLastName"]')).not.toHaveValue('');
+    await expect(page.locator('body')).not.toContainText(/not found/i);
   });
 
   test('the Control # search field no longer advertises the dead WC- format', async ({ page }) => {
