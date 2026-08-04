@@ -208,7 +208,22 @@ const EXPORT_COLUMNS: (keyof ExportRow)[] = [
   'invoiceNumber', 'invoiceDate', 'preTaxAmount', 'taxAmount', 'deductible', 'totalSum', 'exportedAt',
 ];
 
+/**
+ * Columns Excel must read as TEXT, not numbers.
+ *
+ * controlNo went all-digit on 2026-07-31, so Excel now types "2000015" and a
+ * migrated "918170" as numbers while a legacy credit "C910222" stays text — a
+ * mixed-type key column in the sheet finance reformats for Dynamics 365, where
+ * a VLOOKUP/MATCH keyed on it silently fails to join across the two families.
+ * Leading zeros on a migrated number would be eaten too.
+ */
+const TEXT_COLUMNS = new Set(['controlNo', 'invoiceNumber']);
+
 function toCsv(rows: ExportRow[]): string {
+  // ="…" is the form Excel honours as text on import; quoting alone does not
+  // stop it coercing a digit string to a number.
+  const asText = (v: unknown) =>
+    `"=""${String(v ?? '').replace(/"/g, '""')}"""`;
   const esc = (v: unknown) => {
     let s = String(v ?? '');
     // Formula-injection guard — finance opens this raw CSV in Excel, and
@@ -217,7 +232,9 @@ function toCsv(rows: ExportRow[]): string {
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const header = EXPORT_COLUMNS.join(',');
-  const body = rows.map((r) => EXPORT_COLUMNS.map((c) => esc(r[c])).join(',')).join('\n');
+  const body = rows
+    .map((r) => EXPORT_COLUMNS.map((c) => (TEXT_COLUMNS.has(c) ? asText(r[c]) : esc(r[c]))).join(','))
+    .join('\n');
   return `${header}\n${body}\n`;
 }
 

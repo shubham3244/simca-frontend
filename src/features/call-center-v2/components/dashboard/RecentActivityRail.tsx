@@ -93,9 +93,15 @@ const ICON_BY_KIND: Record<ActivityKind, { className: string; svg: ReactElement 
 };
 
 function refColor(refId: string): string {
-  // Q-* = violet (Quote), WC-* = brand blue (Claim), everything else muted.
+  // Q-* = violet (Quote); anything else shaped like a claim number = brand blue.
+  //
+  // Claim numbers are no longer WC-YYYY-XXXX. Since 2026-07-31 a new claim is 7
+  // plain digits from 2000000, a migrated legacy claim is 6 digits, and a legacy
+  // credit document carries a letter prefix (C910222) — so keying on 'WC-' left
+  // every real claim falling through to muted, visually indistinguishable from
+  // "unknown". WC- stays recognised: claims created before the change keep theirs.
   if (refId.startsWith('Q-')) return 'text-cc2-violet';
-  if (refId.startsWith('WC-')) return 'text-cc2-brand';
+  if (/^WC-/.test(refId) || /^[A-Za-z]?\d{6,9}$/.test(refId)) return 'text-cc2-brand';
   return 'text-cc2-muted';
 }
 

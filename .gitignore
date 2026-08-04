@@ -24,3 +24,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Playwright — browsers live here via PLAYWRIGHT_BROWSERS_PATH (702MB, never commit)
+playwright-browsers/
+test-results/
+playwright-report/

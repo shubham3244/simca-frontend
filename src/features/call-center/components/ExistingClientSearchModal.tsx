@@ -94,7 +94,11 @@ export function ExistingClientSearchModal({
           <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
             <Input
               label="Control #"
-              placeholder="WC-…"
+              /* Claim numbers are plain digits from 2000000 (Akash 2026-07-31);
+                 migrated legacy claims are 6 digits and legacy credits carry a
+                 letter prefix. The old "WC-…" hint returned zero rows for every
+                 claim created after the change. */
+              placeholder="e.g. 2000015"
               value={filters.controlNo}
               onChange={(e) => setFilters((f) => ({ ...f, controlNo: e.target.value }))}
             />

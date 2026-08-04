@@ -88,8 +88,15 @@ export function ClaimsListPage() {
 
       if (haystack.includes(term)) return true;
 
-      // Phone-format-agnostic match: "555-2" → "5552" matches "(555) 234-5678"
-      if (digitTerm.length >= 2) {
+      // Phone-format-agnostic match: "555-2" → "5552" matches "(555) 234-5678".
+      //
+      // Skipped when the term is shaped like a claim number. Claim numbers became
+      // all-digit on 2026-07-31, so the two namespaces now overlap: searching
+      // "2000015" would also return any claim whose phone digits contain that run.
+      // The haystack above already covers controlNo, so a control-number search
+      // does not need — and must not get — the phone fallback.
+      const looksLikeControlNo = /^\d{6,9}$/.test(digitTerm);
+      if (digitTerm.length >= 2 && !looksLikeControlNo) {
         const phoneDigits = digitsOnly(claim.phone);
         if (phoneDigits.includes(digitTerm)) return true;
       }

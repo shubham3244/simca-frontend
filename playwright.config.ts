@@ -1,0 +1,49 @@
+import { defineConfig, devices } from '@playwright/test';
+
+/**
+ * Browser E2E. Added 2026-08-05 — before this the project had no browser coverage
+ * at all, so a change to a user-visible identifier (the claim control number going
+ * from WC-2026-F32A to a plain 7-digit sequence) could only be checked by reading
+ * code.
+ *
+ * Chromium only, one worker: this runs on a shared machine with little free RAM
+ * alongside Vite, the Nest backend and SQL Server. Browsers live outside the repo
+ * via PLAYWRIGHT_BROWSERS_PATH (see the npm script) because they are ~700MB.
+ *
+ * Requires the BACKEND to be up separately on :3000 — these tests exercise the real
+ * API through Vite's proxy, not mocks (.env already sets VITE_USE_AUTH_MOCK=false
+ * and VITE_DEV_BE_URL=http://localhost:3000).
+ *
+ *   cd ../../simca-core && node dist/main.js      # backend
+ *   npm run test:e2e                              # here
+ */
+export default defineConfig({
+  testDir: './e2e',
+  // Serial: the specs create real rows in a shared database, and the machine
+  // cannot afford parallel browsers.
+  workers: 1,
+  fullyParallel: false,
+  // A flake here means a real problem worth looking at, not something to paper over.
+  retries: 0,
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
+  reporter: [['list']],
+  use: {
+    // 127.0.0.1, not localhost — localhost resolves to ::1 first on this machine and
+    // the dev server binds IPv4, which surfaces as an AggregateError.
+    baseURL: 'http://127.0.0.1:5173',
+    headless: true,
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+    video: 'off',
+  },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  webServer: {
+    command: 'npm run dev -- --host 127.0.0.1 --port 5173',
+    url: 'http://127.0.0.1:5173',
+    reuseExistingServer: true,
+    timeout: 120_000,
+    stdout: 'ignore',
+    stderr: 'pipe',
+  },
+});
