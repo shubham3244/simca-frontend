@@ -29,3 +29,6 @@ dist-ssr
 playwright-browsers/
 test-results/
 playwright-report/
+
+# Playwright saved session (real cookie — never commit)
+e2e/.auth/

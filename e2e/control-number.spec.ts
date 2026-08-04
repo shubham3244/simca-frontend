@@ -20,16 +20,6 @@ import { test, expect, type Page } from '@playwright/test';
  * Real API through Vite's proxy — no mocks. Backend must be running on :3000.
  */
 
-const ADMIN = { email: 'admin@simca.local', password: 'admin1234' };
-
-async function login(page: Page): Promise<void> {
-  await page.goto('/call-center/login');
-  await page.locator('input[type="email"]').fill(ADMIN.email);
-  await page.locator('input[type="password"]').fill(ADMIN.password);
-  await page.locator('button[type="submit"]').click();
-  await expect(page).not.toHaveURL(/\/login/, { timeout: 20_000 });
-}
-
 /**
  * Create a claim through the API using the browser's own cookie jar.
  *
@@ -65,7 +55,6 @@ async function createClaim(page: Page): Promise<{ id: string; controlNo: string 
 
 test.describe('claim control number in the browser', () => {
   test('a new claim gets a 7-digit number starting with 2', async ({ page }) => {
-    await login(page);
     const { controlNo } = await createClaim(page);
     expect(controlNo).toMatch(/^2\d{6}$/);
   });
@@ -74,7 +63,6 @@ test.describe('claim control number in the browser', () => {
     // The real risk of the change: /call-center/claims/:controlNo now receives a
     // bare 7-digit segment. If anything treated a plain number as a record id, or
     // the route constrained the shape, it would surface here.
-    await login(page);
     const { controlNo } = await createClaim(page);
 
     await page.goto(`/call-center/claims/${controlNo}`);
@@ -89,7 +77,6 @@ test.describe('claim control number in the browser', () => {
     // a CSR following the hint got zero rows for every claim created after the
     // change. NewClaimPage is lazy-loaded, so wait for the trigger rather than
     // probing for it — an unawaited count() is what made this skip before.
-    await login(page);
     await page.goto('/call-center/claims/new');
 
     const trigger = page.getByRole('button', { name: /existing client search/i });
@@ -107,7 +94,6 @@ test.describe('claim control number in the browser', () => {
     // Guards the namespace collision the change introduced: claim numbers became
     // all-digit, and this search also runs a digits-only phone match, so a
     // control-number search must still surface the claim.
-    await login(page);
     const { controlNo } = await createClaim(page);
 
     await page.goto('/call-center/claims');
