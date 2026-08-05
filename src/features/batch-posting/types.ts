@@ -262,49 +262,87 @@ export interface BatchDetail {
 
 // ── Preview / run ───────────────────────────────────────────────────────────
 
-/** One held-back cause, with the documents behind it. */
-export interface PreviewCause {
+/**
+ * One held-back or warned CAUSE, with the documents behind it.
+ *
+ * This is what both the preview screen and the exception queue render: documents are
+ * grouped by cause and never listed per claim, because twelve claims failing on one
+ * missing account number is ONE fix.
+ */
+export interface DigestGroup {
   code:        string;
-  claimCount:  number;
-  /** Worst-in-group, not an average. 3+ means it has been failing unnoticed. */
+  /** EXCLUDE held the document back; WARN exported anyway. Separate bands, never mixed. */
+  severity:    'EXCLUDE' | 'WARN';
+  /** Documents affected by this cause. */
+  count:       number;
+  documentNos: string[];
+  /**
+   * The validator's own message for the first document in the group — a raw diagnostic,
+   * useful for "Copy details". Screen copy still comes from FINDING_COPY: this is one
+   * document's wording, not a description of the cause, and `detail()` has no equivalent
+   * (BatchItem.message stores only severity:code), so a screen keyed on `example` would
+   * render differently on the two surfaces that must agree.
+   */
+  example:     string;
+  /**
+   * Worst aging in the group, NOT an average. Held documents return to the pool
+   * automatically, so nothing else signals a cause has been failing every run — 1-2 is
+   * routine, 3+ means nobody has noticed. Averaging would bury the stuck one.
+   */
   maxRunCount: number;
-  oldestSince: string;
-  claims: Array<{
-    postingEntryId:   string;
-    controlNo:        string | null;
-    carrier:          string | null;
-    invoiceNumber:    string | null;
-    excludedRunCount: number;
-    lastBatchId:      string | null;
+  /**
+   * The number of FIXES behind this cause, not the number of documents — twelve claims at
+   * one carrier is one phone call. Drives "Fix 4 insurers" / "Fix 2 shops".
+   */
+  affectedInsurers: number;
+  affectedShops:    number;
+  /** Capped at 50 by the server; `count` above carries the true scale. */
+  documents: Array<{
+    controlNo:     string;
+    insurerName:   string | null;
+    shopName:      string | null;
+    invoiceNumber: string | null;
+    heldRunCount:  number;
   }>;
-}
-
-export interface RunSummary {
-  batchId:            string | null;
-  trigger:            BatchTrigger;
-  dryRun:             boolean;
-  cutoffAt:           string;
-  included:           number;
-  excluded:           number;
-  feeTotal:           number;
-  maxRunCount:        number;
-  affectedInsurers:   number;
-  affectedShops:      number;
-  documents:          PreviewDocument[];
   documentsTruncated: boolean;
-  files:              BatchFileSummary[];
-  abortReason?:       string;
 }
 
-export interface PreviewDocument {
-  documentNo:       string;
-  controlNo:        string | null;
-  insurerName:      string | null;
-  shopName:         string | null;
-  invoiceNumber:    string | null;
-  country:          string;
-  findings:         BatchFinding[];
-  excludedRunCount: number;
+/**
+ * The result of a run, or of a preview of one.
+ *
+ * `dryRun` distinguishes them and `batchId` is null on a preview — nothing was written,
+ * so there is nothing to identify.
+ */
+export interface RunSummary {
+  batchId:    string | null;
+  trigger:    BatchTrigger;
+  dryRun:     boolean;
+  cutoffAt:   string;
+  /** Documents the run looked at. included + excluded. */
+  considered: number;
+  included:   number;
+  excluded:   number;
+  /**
+   * NOTE the shape difference from BatchFileSummary: `controlTotal` here is a NUMBER (it
+   * comes from the in-memory file, not from a Decimal column) and there is no `name` —
+   * a preview has produced no downloadable file to name.
+   */
+  files: Array<{
+    fileType:     PostingFileType;
+    rowCount:     number;
+    controlTotal: number;
+    checksum:     string;
+    blobUri?:     string;
+  }>;
+  digest: DigestGroup[];
+  /**
+   * The hard cross-check: every emitted party line must sum to exactly the negated fee
+   * total. When this does not hold the run ABORTS and exports nothing, because exclusions
+   * are atomic — so a mismatch can only be a calculation bug, never a data problem.
+   */
+  invariant: { holds: boolean; partyTotal: number; expected: number };
+  /** Present only when a safety check refused the run. */
+  aborted?: string;
 }
 
 /** The pending pool panel: audited claims waiting for the next run, oldest first. */
