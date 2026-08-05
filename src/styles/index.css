@@ -96,6 +96,66 @@
                 0 1px 3px rgba(11, 26, 46, 0.04);
   --cc2-shadow-lg: 0 8px 24px rgba(11, 26, 46, 0.08),
                    0 2px 6px rgba(11, 26, 46, 0.04);
+
+  /* ─── Batch posting tokens (finance surfaces only) ───────────────────────
+     From docs/handoff/batch-posting/BatchPostingShared.jsx. Prefixed bp- for
+     the same reason cc2- is: these are a THIRD palette, not a correction of
+     either one above.
+
+     Five are byte-identical to a cc2 token and alias it rather than repeating
+     the hex, so a future change to the shared colour cannot leave the finance
+     screens behind: --bp-navy, --bp-page, --bp-brand, --bp-brand-soft and
+     --bp-danger.
+
+     The rest look close to a cc2 token and are NOT the same hex — ink, muted,
+     muted-2, line, line-2, ok, ok-soft, warn, warn-soft, danger-soft all differ
+     in the second or third channel. They are kept separate on purpose: these
+     screens are ported pixel-for-pixel from mocks that were reviewed against
+     WCAG at these exact values, and substituting the visually-similar cc2
+     colour would silently change measured contrast.
+
+     THE CONTRAST SPLIT IS LOAD-BEARING and has no cc2 equivalent, so it cannot
+     be collapsed onto one. Verified by computation, on white:
+       --bp-warn      #B7791F  3.64:1  borders, icon strokes, backgrounds only
+       --bp-warn-text #8A5A12  5.91:1  any warn-coloured TEXT
+       --bp-ok        #0F8A5F  4.36:1  borders and backgrounds only
+       --bp-ok-text   #0B6647  6.99:1  any ok-coloured TEXT
+     3:1 is the floor for non-text (WCAG 1.4.11) and 4.5:1 for body text
+     (1.4.3), so --bp-warn and --bp-ok FAIL as text and must never carry it.
+
+     --bp-muted-2 (#8A94A6) is 3.06:1 on white but only 2.83:1 on --bp-page,
+     which is below even the non-text floor. It is decoration on card white
+     only — never text, and never on the page background. Provenance and
+     subline text uses --bp-muted (5.43:1 on white, 5.01:1 on the page). */
+  --bp-navy: var(--cc2-navy);              /* #0E1B2C — identical to cc2 */
+  --bp-ink: #17233A;
+  --bp-ink-2: #33445A;
+  --bp-muted: #5F6B7A;
+  --bp-muted-2: #8A94A6;
+  --bp-line: #E1E6EE;
+  --bp-line-2: #EFF2F7;
+  --bp-page: var(--cc2-bg);                /* #F4F6FA — identical to cc2 */
+  --bp-field: #FCFDFE;
+  --bp-brand: var(--cc2-brand);            /* #1F5BFF — identical to cc2 */
+  --bp-brand-2: #123A9E;
+  --bp-brand-soft: var(--cc2-brand-soft);  /* #E8EFFF — identical to cc2 */
+  --bp-ok: #0F8A5F;
+  --bp-ok-text: #0B6647;
+  --bp-ok-soft: #E3F5EC;
+  --bp-ok-line: #B9E4CE;
+  --bp-warn: #B7791F;
+  --bp-warn-text: #8A5A12;
+  --bp-warn-soft: #FBF3E2;
+  --bp-warn-line: #EBCF94;
+  --bp-danger: var(--cc2-danger);          /* #C8312A — identical to cc2 */
+  --bp-danger-soft: #FCEBEE;
+  --bp-danger-line: #F2C4C1;
+  /* The commit action on the mark-uploaded dialog. Heavier than --bp-navy so the
+     one irreversible action in the product outranks the Download beside it. */
+  --bp-commit: #6B3AA0;
+  --bp-commit-soft: #F0E8FA;
+  --bp-card-shadow: 0 1px 2px rgba(16, 27, 44, 0.05),
+                    0 6px 20px rgba(16, 27, 44, 0.05);
 }
 
 @theme inline {
@@ -165,6 +225,42 @@
                    "Segoe UI", sans-serif;
   --font-cc2-mono: "JetBrains Mono", ui-monospace, SFMono-Regular,
                    Menlo, monospace;
+
+  /* ─── Batch posting — Tailwind color utilities ─────────────────────────
+     Adds bg-bp-*, text-bp-*, border-bp-* etc. See the --bp-* block in :root
+     for why these are a separate palette and which four pairs carry the
+     contrast split. */
+  --color-bp-navy: var(--bp-navy);
+  --color-bp-ink: var(--bp-ink);
+  --color-bp-ink-2: var(--bp-ink-2);
+  --color-bp-muted: var(--bp-muted);
+  --color-bp-muted-2: var(--bp-muted-2);
+  --color-bp-line: var(--bp-line);
+  --color-bp-line-2: var(--bp-line-2);
+  --color-bp-page: var(--bp-page);
+  --color-bp-field: var(--bp-field);
+  --color-bp-brand: var(--bp-brand);
+  --color-bp-brand-2: var(--bp-brand-2);
+  --color-bp-brand-soft: var(--bp-brand-soft);
+  --color-bp-ok: var(--bp-ok);
+  --color-bp-ok-text: var(--bp-ok-text);
+  --color-bp-ok-soft: var(--bp-ok-soft);
+  --color-bp-ok-line: var(--bp-ok-line);
+  --color-bp-warn: var(--bp-warn);
+  --color-bp-warn-text: var(--bp-warn-text);
+  --color-bp-warn-soft: var(--bp-warn-soft);
+  --color-bp-warn-line: var(--bp-warn-line);
+  --color-bp-danger: var(--bp-danger);
+  --color-bp-danger-soft: var(--bp-danger-soft);
+  --color-bp-danger-line: var(--bp-danger-line);
+  --color-bp-commit: var(--bp-commit);
+  --color-bp-commit-soft: var(--bp-commit-soft);
+
+  /* The mock's own stack, NOT --font-cc2-mono: that begins with JetBrains Mono,
+     whose glyph widths differ, and account numbers and control totals are
+     column-aligned at fixed pixel widths. */
+  --font-bp-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo,
+                  Consolas, monospace;
 }
 
 @layer base {
