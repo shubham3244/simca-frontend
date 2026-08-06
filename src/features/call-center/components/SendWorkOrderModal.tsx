@@ -115,7 +115,20 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, defaultEmail, onSen
     setSending(true);
     try {
       await claimsApi.sendWorkOrder(claim.controlNo, { email: recipient });
-      toast.success(`Work order sent to ${recipient}`);
+      /*
+       * "Sending", not "sent".
+       *
+       * The server no longer waits for the mail server before replying — that is what stopped
+       * this button spinning for the whole SMTP round-trip. So a 200 here means the e-mail was
+       * accepted for sending, not that it went. Saying "sent" would be the screen asserting
+       * something it cannot know yet, on the one action whose failure means the shop never does
+       * the job.
+       *
+       * The claim's own "work order sent" flag still only appears once the mail server really
+       * accepts it, and a failure is written to the audit log, so View Logs is where the truth
+       * ends up either way.
+       */
+      toast.success(`Sending work order to ${recipient}`);
       onSendComplete();
       onClose();
     } catch (err) {
