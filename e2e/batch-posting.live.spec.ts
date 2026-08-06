@@ -69,6 +69,102 @@ test.describe('batch posting — live', () => {
     ).toBeVisible({ timeout: 20_000 });
   });
 
+  test('THE GO-LIVE PATH: saving a BC365 number releases the held documents', async ({ page }) => {
+    /**
+     * The single most important user action in this feature, and the last one that had never
+     * been run in a browser.
+     *
+     * Everything else here is reading. This is the fix: an insurer is holding documents
+     * because it has no BC365 customer number, someone types the number, and those documents
+     * flow into the next run. It is exactly what the go-live ask is for, so verifying it at
+     * the API level and assuming the form works was the wrong place to stop.
+     *
+     * A run has to happen FIRST: the worklist is driven by excludedRunCount > 0, so an
+     * insurer only appears after a run has actually held its documents.
+     */
+    await page.goto(RUN);
+    const run = page.getByRole('button', { name: /Run batch — \d+ documents/ });
+    await expect(run).toBeEnabled({ timeout: 20_000 });
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/batch-posting/run') && r.request().method() === 'POST', { timeout: 60_000 }),
+      run.click(),
+    ]);
+    await expect(page.getByText(/documents emitted/).first()).toBeVisible({ timeout: 60_000 });
+
+    // The insurer that held documents is now on the repair worklist, with a real count.
+    await page.goto(`${RUN}/insurers`);
+    await expect(page.getByText(/need a BC365 customer number/)).toBeVisible({ timeout: 20_000 });
+    const heldBefore = Number(/(\d+) claims are held behind these/.exec(
+      await page.locator('body').innerText())?.[1] ?? '0');
+    expect(heldBefore, 'no claims held — the arranged data did not reproduce the scenario')
+      .toBeGreaterThan(0);
+
+    await page.getByRole('button', { name: 'Add number' }).first().click();
+
+    // The base number is the one that blocks; the US field is an override and must NOT be
+    // presented as a second requirement.
+    await expect(page.locator('#ins-ca-number')).toBeVisible();
+    await expect(page.getByText(/Required —/)).toBeVisible();
+
+    // A leading zero, because that is the case the whole text-not-number design exists for.
+    await page.locator('#ins-ca-number').fill('0850881');
+    await expect(page.getByText(/leading zeros preserved/)).toBeVisible();
+
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/insurers/') && r.request().method() === 'PATCH', { timeout: 30_000 }),
+      page.getByRole('button', { name: 'Save insurer' }).click(),
+    ]);
+
+    // Names the CONSEQUENCE, not a generic "saved" — how many claims were released.
+    //
+    // .first() because a successful save says it TWICE by design: a persistent banner on the
+    // editor and a transient toast. Both are correct; a bare locator matching both is a
+    // strict-mode violation, and this is the third time in this feature's tests I have hit
+    // that. Playwright locators here should assume a phrase appears more than once until
+    // proven otherwise.
+    await expect(page.getByText(/claims released/).first()).toBeVisible({ timeout: 20_000 });
+    // Save disables until dirty again, so a second click cannot re-submit.
+    await expect(page.getByRole('button', { name: 'Saved' })).toBeDisabled();
+
+    // THE PROOF. Those documents are no longer held, so the queue shrank.
+    await page.goto(`${RUN}/insurers`);
+    const bodyAfter = await page.locator('body').innerText();
+    const heldAfter = Number(/(\d+) claims are held behind these/.exec(bodyAfter)?.[1] ?? '0');
+    const cleared = /Every insurer has a BC365 customer number/.test(bodyAfter);
+    expect(cleared || heldAfter < heldBefore,
+      `held count did not drop (${heldBefore} -> ${heldAfter}) and the queue did not clear`).toBeTruthy();
+  });
+
+  test('THE GO-LIVE PATH: setting a shop region makes it exportable', async ({ page }) => {
+    await page.goto(`${RUN}/shops`);
+    const cleared = page.getByText(/Every shop resolves to a vendor account/);
+    const holding = page.getByText(/holding \d+ claims/);
+    await expect(cleared.or(holding).first()).toBeVisible({ timeout: 20_000 });
+    if (await cleared.isVisible()) {
+      test.skip(true, 'no shop is holding documents in this data set — nothing to repair');
+    }
+
+    await page.getByRole('button', { name: 'Set region' }).first().click();
+
+    // Unresolved BEFORE, so the panel is genuinely reflecting state rather than a constant.
+    await expect(page.getByText('Unresolved')).toBeVisible({ timeout: 20_000 });
+
+    await page.locator('#shop-country').selectOption('CA');
+    await page.locator('#shop-province').selectOption('ON');
+
+    // The anti-guessing panel resolves live, before saving — this is what stops someone
+    // saving a pair that fails a batch days later.
+    await expect(page.getByText('Unresolved')).toHaveCount(0);
+    await expect(page.getByText(/from CA \/ ON/)).toBeVisible();
+
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/shops/') && r.request().method() === 'PATCH', { timeout: 30_000 }),
+      page.getByRole('button', { name: 'Save shop' }).click(),
+    ]);
+    // Same banner-plus-toast pair as the insurer save.
+    await expect(page.getByText(/exportable now/).first()).toBeVisible({ timeout: 20_000 });
+  });
+
   test('running a batch produces a result card, then history and detail agree with it', async ({ page }) => {
     await page.goto(RUN);
     const run = page.getByRole('button', { name: /Run batch — \d+ documents/ });
