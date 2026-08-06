@@ -69,28 +69,22 @@ const bpBtnBase =
  * `h-10`, and overriding all of it through `className` would fight twMerge on five axes
  * while still not matching. These screens are ported pixel-for-pixel.
  */
-export const bpBtnPrimary = cn(
-  bpBtnBase,
-  'border border-transparent bg-bp-navy px-5 py-3 text-white hover:bg-[#12233c]',
-  'disabled:cursor-not-allowed disabled:bg-[#E3E7EE] disabled:text-bp-muted-2 disabled:hover:bg-[#E3E7EE]',
-);
+export const bpBtnPrimary = bpBtnBase +
+  ' border border-transparent bg-bp-navy px-5 py-3 text-white hover:bg-[#12233c]' +
+  ' disabled:cursor-not-allowed disabled:bg-[#E3E7EE] disabled:text-bp-muted-2 disabled:hover:bg-[#E3E7EE]';
 
-export const bpBtnGhost = cn(
-  bpBtnBase,
-  'border border-bp-line bg-white px-4 py-[11px] text-bp-ink-2 hover:bg-[#F5F8FC]',
-  'disabled:cursor-not-allowed disabled:text-bp-muted-2 disabled:hover:bg-white',
-);
+export const bpBtnGhost = bpBtnBase +
+  ' border border-bp-line bg-white px-4 py-[11px] text-bp-ink-2 hover:bg-[#F5F8FC]' +
+  ' disabled:cursor-not-allowed disabled:text-bp-muted-2 disabled:hover:bg-white';
 
 /**
  * The commit action on the mark-uploaded dialog — the only irreversible action in the
  * product. Violet rather than navy so it visibly outranks the Download beside it, and
  * not red because it is a commitment, not a destruction.
  */
-export const bpBtnCommit = cn(
-  bpBtnBase,
-  'border border-transparent bg-bp-commit px-5 py-3 text-white hover:bg-[#5C3190]',
-  'disabled:cursor-not-allowed disabled:bg-[#E3E7EE] disabled:text-bp-muted-2 disabled:hover:bg-[#E3E7EE]',
-);
+export const bpBtnCommit = bpBtnBase +
+  ' border border-transparent bg-bp-commit px-5 py-3 text-white hover:bg-[#5C3190]' +
+  ' disabled:cursor-not-allowed disabled:bg-[#E3E7EE] disabled:text-bp-muted-2 disabled:hover:bg-[#E3E7EE]';
 
 /** `.btn-sm` — append to any of the above. */
 export const bpBtnSm = 'px-[13px] py-[7px] text-[12.5px]';
@@ -160,6 +154,30 @@ export function Banner({
   );
 }
 
+/**
+ * The irreversibility note, in ONE place.
+ *
+ * Rendered wherever void is offered — the run result card and batch detail — and it
+ * carries four facts that have to travel together: documents return to the pool · the
+ * batch stays in history with the reason and nothing is deleted · this works only until
+ * someone marks it uploaded · after that a credit memo is the only correction.
+ *
+ * A component rather than a string constant because two copies would eventually disagree
+ * about the third fact, which is the one that decides whether an operator can still undo
+ * what they just did.
+ */
+export function RevNote() {
+  return (
+    <>
+      <b>Wrong? Void it — every document goes back to the pool and is re-exported by the next run.</b>{' '}
+      The batch stays in history marked VOIDED with your reason recorded; nothing is deleted.
+      This works right up until someone marks the batch uploaded to BC365 — after that it
+      can’t be undone from SIMCA, and the only correction is a credit memo, which is out of
+      scope for v1.
+    </>
+  );
+}
+
 // ── AGE CHIP ─────────────────────────────────────────────────────────────────
 
 /**
@@ -199,46 +217,6 @@ export const bpAcctMiss     = 'inline-flex items-center gap-[5px] text-[12px] fo
 /** `.held-n` — a count in running prose. Tabular so columns of them align. */
 export const bpHeldN = 'tabular-nums font-bold text-bp-ink';
 
-/**
- * `−$1,234.56`, with a real U+2212 MINUS rather than a hyphen.
- *
- * Deliberately not `formatCurrency` (en-US **USD**, `$1,234.56`) or `formatCad`
- * (`CA$1,234`, no decimals when whole): these are journal amounts that must reconcile
- * line-by-line to a document total, so decimals are always shown and the sign is
- * typographic. Accepts a string because the API sends Decimals as text.
- */
-export function money(n: number | string): string {
-  const v = typeof n === 'string' ? parseAmount(n) : n;
-  return (v < 0 ? '−$' : '$') + Math.abs(v).toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
-
-/**
- * Parse an amount the API sent as a string.
- *
- * Exists because every amount in a posting row is text. `Math.abs(s)` happens to coerce
- * and `s < 0` happens to work, so it is easy to believe no parsing is needed — but
- * `rows.reduce((t, r) => t + r.amount, 0)` CONCATENATES, and the expanded G/L panel is
- * required to sum to the document total. Non-numeric text yields 0 rather than NaN so a
- * single bad row cannot blank a whole total.
- */
-export function parseAmount(s: string | number | null | undefined): number {
-  if (typeof s === 'number') return Number.isFinite(s) ? s : 0;
-  const v = Number.parseFloat(String(s ?? '').replace(/[,\s]/g, ''));
-  return Number.isFinite(v) ? v : 0;
-}
-
-/** Sum a column of API-supplied string amounts. Never `+` them directly. */
-export function sumAmounts(rows: ReadonlyArray<{ amount: string }>): number {
-  return rows.reduce((total, r) => total + parseAmount(r.amount), 0);
-}
-
-export function plural(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
 // ── EMPTY STATE ──────────────────────────────────────────────────────────────
 
 export const bpEmpty      = 'px-[30px] pt-11 pb-10 text-center';
@@ -261,11 +239,10 @@ export const bpLabelOpt = 'font-normal text-bp-muted';
  * `type="text"`, never `type="number"`, for any account number: leading zeros are
  * significant (`0850880` ≠ `850880`) and must survive the round trip untouched.
  */
-export const bpInput = cn(
-  'w-full rounded-[9px] border border-bp-line bg-bp-field px-3 py-2.5 text-[14px] text-bp-ink',
-  'focus:border-bp-brand focus:shadow-[0_0_0_3px_var(--bp-brand-soft)] focus:outline-none',
-  'read-only:cursor-not-allowed read-only:bg-[#F2F5FA] read-only:text-bp-muted',
-);
+export const bpInput =
+  'w-full rounded-[9px] border border-bp-line bg-bp-field px-3 py-2.5 text-[14px] text-bp-ink' +
+  ' focus:border-bp-brand focus:shadow-[0_0_0_3px_var(--bp-brand-soft)] focus:outline-none' +
+  ' read-only:cursor-not-allowed read-only:bg-[#F2F5FA] read-only:text-bp-muted';
 export const bpInputMono     = 'font-bp-mono tracking-[.03em]';
 /** The field that is the reason this record is on a repair queue. */
 export const bpInputBlocking = 'border-bp-warn-line bg-[#FEFBF4]';
@@ -402,15 +379,24 @@ export const IcTrash = ({ s = 26, className }: IconProps) => (
   </svg>
 );
 
-/** Futility — running again will not help. */
-export const IcNoEntry = ({ s = 26, className }: IconProps) => (
-  <svg {...svg(s, 1.7, className)}><circle cx="12" cy="12" r="9" /><path d="M8 12h8" /></svg>
+/**
+ * Futility — running again will not help.
+ *
+ * A DIAGONAL slash, matching the design source. A horizontal bar reads as "no entry /
+ * not allowed", which is the wrong idea: the operator is permitted to re-run, it simply
+ * will not achieve anything.
+ */
+export const IcNoEntry = ({ s = 15, className }: IconProps) => (
+  <svg {...svg(s, 2, className)}>
+    <circle cx="12" cy="12" r="10" /><path d="m4.9 4.9 14.2 14.2" />
+  </svg>
 );
 
 /** The history record itself. */
-export const IcArchive = ({ s = 26, className }: IconProps) => (
-  <svg {...svg(s, 1.7, className)}>
-    <path d="M3 5h18v4H3zM5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4" />
+export const IcArchive = ({ s = 13, className }: IconProps) => (
+  <svg {...svg(s, 2, className)}>
+    <rect x="3" y="4" width="18" height="4" rx="1" />
+    <path d="M5 8v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M10 12h4" />
   </svg>
 );
 
@@ -427,8 +413,8 @@ export const IcSearch = ({ s = 14, className }: IconProps) => (
 
 export const IcCopy = ({ s = 14, className }: IconProps) => (
   <svg {...svg(s, 2, className)}>
-    <rect x="9" y="9" width="11" height="11" rx="2" />
-    <path d="M5 15V5a2 2 0 0 1 2-2h8" />
+    <rect x="9" y="9" width="12" height="12" rx="2" />
+    <path d="M5 15V5a2 2 0 0 1 2-2h10" />
   </svg>
 );
 
