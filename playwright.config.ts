@@ -45,7 +45,23 @@ export default defineConfig({
     {
       name: 'chromium',
       dependencies: ['setup'],
+      // The mocked spec must NOT run here: it would inherit the real-login dependency it
+      // exists to avoid.
+      testIgnore: /\.mocked\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], storageState: 'e2e/.auth/admin.json' },
+    },
+    /**
+     * Specs that intercept the network instead of talking to a backend.
+     *
+     * No `dependencies` and no `storageState`: they mock /auth/me rather than logging in, so
+     * they need no database, no Redis and no Nest process — only Vite. That makes them the
+     * only browser coverage that can run when those are unavailable, which on this machine
+     * is most of the time.
+     */
+    {
+      name: 'mocked',
+      testMatch: /\.mocked\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
     },
   ],
   webServer: {
