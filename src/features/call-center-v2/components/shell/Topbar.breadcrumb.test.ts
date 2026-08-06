@@ -16,6 +16,27 @@ describe('breadcrumbFromPath', () => {
     expect(breadcrumbFromPath(`/call-center/widgets/${id}`)).toBe('Widgets');
   });
 
+  it('names the TWO finance exports so neither reads as the other', () => {
+    // Both were called a "batch" and sat in the nav as "Batch Posting" and "Batched
+    // Invoices", which is indistinguishable to anyone who does not already know the
+    // difference. The routes keep their internal names; the crumbs say what each export
+    // PRODUCES, and share a Finance parent so they read as siblings.
+    expect(breadcrumbFromPath('/call-center/batch-posting')).toBe('Finance / BC365 Export');
+    expect(breadcrumbFromPath('/call-center/batched-invoices')).toBe('Finance / Carrier Invoices');
+  });
+
+  it('labels every batch-posting route, and never shows a batch id', () => {
+    const id = 'dce04c93-093a-49dc-a791-febeb77523db';
+    expect(breadcrumbFromPath('/call-center/batch-posting/exceptions')).toBe('Finance / BC365 Export / Held Documents');
+    expect(breadcrumbFromPath('/call-center/batch-posting/history')).toBe('Finance / Export History');
+    expect(breadcrumbFromPath('/call-center/batch-posting/insurers')).toBe('Finance / BC365 Export / Insurer Accounts');
+    expect(breadcrumbFromPath('/call-center/batch-posting/shops')).toBe('Finance / BC365 Export / Shop Accounts');
+    // A specific batch is identified on the page by its START TIME, so the crumb must not
+    // fall through to the title-caser and print the uuid.
+    expect(breadcrumbFromPath(`/call-center/batch-posting/history/${id}`)).toBe('Finance / Export History / Batch');
+    expect(breadcrumbFromPath(`/call-center/batch-posting/history/${id}`)).not.toContain(id);
+  });
+
   it('keeps the existing known routes intact', () => {
     expect(breadcrumbFromPath('/call-center/claims')).toBe('Claims Management');
     expect(breadcrumbFromPath('/call-center-v2')).toBe('Dashboard');

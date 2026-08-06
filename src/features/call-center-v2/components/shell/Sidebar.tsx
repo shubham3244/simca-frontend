@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { cn } from '../../../../utils/cn';
 import { useAppSelector } from '../../../../hooks/useAppStore';
 
@@ -9,6 +9,15 @@ interface SidebarItem {
   /** Exact-match active state (for the index route). */
   end?: boolean;
   icon: ReactElement;
+  /**
+   * Sub-items, rendered indented under the parent and expanded whenever the parent's path
+   * is active.
+   *
+   * Optional, so every existing flat item is unchanged. Added for the finance surfaces:
+   * there are now two different exports living under "batch" and a flat list put them
+   * beside unrelated admin pages, which is where the confusion between them starts.
+   */
+  children?: Array<Omit<SidebarItem, 'icon' | 'children'>>;
 }
 
 const ICON_PROPS = {
@@ -92,19 +101,38 @@ const adminItems: SidebarItem[] = [
     ),
   },
   {
-    // Finance surface. Flat rather than a "Finance" parent with children: the sidebar has
-    // no disclosure capability today, this shell is shared by two layouts, and where
-    // finance sits is still an open product question — building the grouping now would be
-    // speculative structure in a shared component. `end` is false so the nested
-    // exceptions / history / repair routes keep the parent highlighted.
+    /**
+     * Finance, grouped.
+     *
+     * Two DIFFERENT exports live here and both were called "batch", which is the root of
+     * the confusion rather than a naming accident:
+     *
+     *   Carrier Invoices  groups invoices for carrier billing (/batched-invoices)
+     *   BC365 Export      the AP/AR journals finance imports into Business Central
+     *
+     * So the labels say what each one produces instead of what it is internally. "BC365
+     * Export" cannot be mistaken for "Carrier Invoices"; "Batch Posting" beside "Batched
+     * Invoices" could be mistaken for almost anything. The routes are untouched — this is
+     * only what a human reads.
+     *
+     * Grouping them also fixes a real gap: /batched-invoices was not in the sidebar AT ALL
+     * and could only be reached from a Quick Action or a button on the claims list, so an
+     * admin who did not already know it existed could not find it.
+     */
     to: '/call-center/batch-posting',
-    label: 'Batch Posting',
+    label: 'Finance',
     icon: (
       <svg {...ICON_PROPS}>
         <path d="M3 5h13l5 5v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
         <path d="M8 9h5M8 13h8M8 17h6" />
       </svg>
     ),
+    children: [
+      // `end` so opening a specific batch does not leave two rows looking active.
+      { to: '/call-center/batch-posting', label: 'BC365 Export', end: true },
+      { to: '/call-center/batch-posting/history', label: 'Export History' },
+      { to: '/call-center/batched-invoices', label: 'Carrier Invoices' },
+    ],
   },
   {
     to: '/call-center/admin/groups',
@@ -120,8 +148,21 @@ const adminItems: SidebarItem[] = [
   },
 ];
 
+/**
+ * Is this section the one the user is inside?
+ *
+ * Checked against the parent's path AND every child's, because a section's pages need not
+ * share a prefix — Carrier Invoices lives at /batched-invoices, nowhere near
+ * /batch-posting, and a prefix test alone would collapse the group the moment it was opened.
+ */
+function isSectionActive(pathname: string, item: SidebarItem): boolean {
+  const paths = [item.to, ...(item.children ?? []).map((c) => c.to)];
+  return paths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+}
+
 export function Sidebar() {
   const role = useAppSelector((s) => s.auth.user?.role);
+  const { pathname } = useLocation();
   const navItems = role === 'ADMIN' ? [...items, ...adminItems] : items;
 
   return (
@@ -149,22 +190,53 @@ export function Sidebar() {
 
       <nav className="flex flex-col gap-0.5 px-2">
         {navItems.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) =>
-              cn(
-                'flex items-center gap-3 rounded-md px-3 py-2 text-[13px] font-medium transition-colors',
-                isActive
-                  ? 'bg-white/[0.08] text-white'
-                  : 'text-white/70 hover:bg-white/[0.05] hover:text-white',
-              )
-            }
-          >
-            {item.icon}
-            <span className="flex-1 truncate">{item.label}</span>
-          </NavLink>
+          <div key={item.to} className="flex flex-col gap-0.5">
+            <NavLink
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) =>
+                cn(
+                  'flex items-center gap-3 rounded-md px-3 py-2 text-[13px] font-medium transition-colors',
+                  // A parent with children is a heading for its section: it highlights when
+                  // any child is active, which `isActive` already does for a prefix match.
+                  isActive
+                    ? 'bg-white/[0.08] text-white'
+                    : 'text-white/70 hover:bg-white/[0.05] hover:text-white',
+                )
+              }
+            >
+              {item.icon}
+              <span className="flex-1 truncate">{item.label}</span>
+            </NavLink>
+
+            {/*
+              Children are shown whenever the section is active, and hidden otherwise —
+              no disclosure control. There is nothing to remember or mis-set, and the
+              sidebar cannot end up in a state where the page you are on is not visible in
+              it. Indented past the parent's icon so the hierarchy reads without a rule.
+            */}
+            {item.children && isSectionActive(pathname, item) && (
+              <div className="flex flex-col gap-0.5 pl-[30px]">
+                {item.children.map((child) => (
+                  <NavLink
+                    key={child.to}
+                    to={child.to}
+                    end={child.end}
+                    className={({ isActive }) =>
+                      cn(
+                        'truncate rounded-md px-3 py-1.5 text-[12.5px] transition-colors',
+                        isActive
+                          ? 'bg-white/[0.08] font-medium text-white'
+                          : 'text-white/55 hover:bg-white/[0.05] hover:text-white',
+                      )
+                    }
+                  >
+                    {child.label}
+                  </NavLink>
+                ))}
+              </div>
+            )}
+          </div>
         ))}
       </nav>
 

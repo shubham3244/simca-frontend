@@ -33,17 +33,20 @@ export function breadcrumbFromPath(pathname: string): string {
   if (stripped === 'claims/new') return 'New Claim';
   if (stripped.startsWith('claims/')) return 'Claim';
   if (stripped === 'settings') return 'Settings';
-  if (stripped === 'batched-invoices') return 'Batched Invoices';
-  if (stripped.startsWith('batched-invoices/')) return 'Batch Detail';
+  if (stripped === 'batched-invoices') return 'Finance / Carrier Invoices';
+  if (stripped.startsWith('batched-invoices/')) return 'Finance / Carrier Invoices / Invoices';
   // Batch posting (ADMIN-only). Explicit cases because the fallback title-caser would
   // render "Batch Posting / History / <uuid dropped>" for a batch, losing which screen it
   // is, and because these are finance's own words for these surfaces.
-  if (stripped === 'batch-posting') return 'Batch Posting / Run a Batch';
-  if (stripped === 'batch-posting/exceptions') return 'Batch Posting / Exception Queue';
-  if (stripped === 'batch-posting/history') return 'Batch Posting / History';
-  if (stripped.startsWith('batch-posting/history/')) return 'Batch Posting / Batch';
-  if (stripped === 'batch-posting/insurers') return 'Batch Posting / Insurer Accounts';
-  if (stripped === 'batch-posting/shops') return 'Batch Posting / Shop Accounts';
+  // "Finance / BC365 Export", matching the sidebar. The route keeps the internal name
+  // `batch-posting`; the words a human reads say which export this is, because the other
+  // one (carrier invoicing) was also called a batch and the two were indistinguishable.
+  if (stripped === 'batch-posting') return 'Finance / BC365 Export';
+  if (stripped === 'batch-posting/exceptions') return 'Finance / BC365 Export / Held Documents';
+  if (stripped === 'batch-posting/history') return 'Finance / Export History';
+  if (stripped.startsWith('batch-posting/history/')) return 'Finance / Export History / Batch';
+  if (stripped === 'batch-posting/insurers') return 'Finance / BC365 Export / Insurer Accounts';
+  if (stripped === 'batch-posting/shops') return 'Finance / BC365 Export / Shop Accounts';
   // Admin (ADMIN-only) pages — label the id routes as New / Edit rather than
   // letting the raw UUID fall through to the title-caser.
   if (stripped === 'admin/pricing-rules') return 'Admin / Price Rules';

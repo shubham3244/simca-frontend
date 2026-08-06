@@ -359,6 +359,39 @@ test.describe('batch posting — real routes, real pages, intercepted network', 
     expect(unexpected()).toEqual([]);
   });
 
+  test('the nav groups the TWO finance exports and names them apart', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/call-center/batch-posting');
+
+    // A Finance section, expanded because we are inside it.
+    const nav = page.locator('nav').first();
+    await expect(nav.getByRole('link', { name: 'Finance' })).toBeVisible();
+
+    // The two exports, named by what they PRODUCE. "Batch Posting" beside "Batched
+    // Invoices" was indistinguishable to anyone who did not already know the difference.
+    await expect(nav.getByRole('link', { name: 'BC365 Export' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Carrier Invoices' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Export History' })).toBeVisible();
+
+    // Neither of the old ambiguous labels survives anywhere in the nav.
+    await expect(nav.getByText(/Batch Posting/)).toHaveCount(0);
+    await expect(nav.getByText(/Batched Invoices/)).toHaveCount(0);
+
+    // Carrier Invoices was previously not in the sidebar at all — reachable only from a
+    // Quick Action — so an admin who did not know it existed could not find it.
+    await expect(nav.getByRole('link', { name: 'Carrier Invoices' }))
+      .toHaveAttribute('href', '/call-center/batched-invoices');
+  });
+
+  test('the section collapses when you leave it', async ({ page }) => {
+    await mockApi(page);
+    // Claims is a different section, so the finance children must not be showing.
+    await page.goto('/call-center/claims');
+    const nav = page.locator('nav').first();
+    await expect(nav.getByRole('link', { name: 'Finance' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'BC365 Export' })).toHaveCount(0);
+  });
+
   test('staleAfterMinutes comes from the API, not a literal 30', async ({ page }) => {
     await mockApi(page);
     await page.goto('/call-center/batch-posting/history/b-1');
