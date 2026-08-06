@@ -91,7 +91,7 @@ export const bpBtnSm = 'px-[13px] py-[7px] text-[12.5px]';
 
 // ── BANNERS ──────────────────────────────────────────────────────────────────
 
-export type BannerTone = 'info' | 'ok' | 'warn' | 'danger';
+export type BannerTone = 'info' | 'ok' | 'warn' | 'danger' | 'locked' | 'neutral';
 
 const BANNER_TONE: Record<BannerTone, string> = {
   // Body text is a darkened tone, never the border colour — see the contrast note.
@@ -99,6 +99,18 @@ const BANNER_TONE: Record<BannerTone, string> = {
   ok:     'border-bp-ok-line bg-bp-ok-soft text-bp-ok-text',
   warn:   'border-bp-warn-line bg-bp-warn-soft text-[#7A5210]',
   danger: 'border-bp-danger-line bg-bp-danger-soft text-[#8E241E]',
+  /**
+   * Uploaded — the batch is in BC365 and read-only. Violet, matching the commit button
+   * that got it there, so the state and the action that caused it read as one thing. Not
+   * green: this is not a success to celebrate, it is a door that has closed.
+   */
+  locked:  'border-[#D6C9F2] bg-[#F3EFFC] text-[#4A2C96]',
+  /**
+   * Voided — a plain statement of record. Deliberately colourless: a voided batch is
+   * neither a failure nor a warning, and tinting it either way would tell the operator
+   * something happened that needs their attention when nothing does.
+   */
+  neutral: 'border-[#DCE4EF] bg-[#F5F8FC] text-bp-ink-2',
 };
 
 /** The icon chip keeps the SATURATED tone — it is a glyph, so 3:1 applies, not 4.5:1. */
@@ -106,7 +118,9 @@ const BANNER_ICON_TONE: Record<BannerTone, string> = {
   info:   'text-bp-brand',
   ok:     'text-bp-ok',
   warn:   'text-bp-warn',
-  danger: 'text-bp-danger',
+  danger:  'text-bp-danger',
+  locked:  'text-[#5B37B7]',
+  neutral: 'text-bp-muted',
 };
 
 /**
@@ -130,8 +144,10 @@ export function Banner({
   const fallback: Record<BannerTone, ReactNode> = {
     info:   <IcInfo s={17} />,
     ok:     <IcCheck s={17} />,
-    warn:   <IcWarn s={17} />,
-    danger: <IcWarn s={17} />,
+    warn:    <IcWarn s={17} />,
+    danger:  <IcWarn s={17} />,
+    locked:  <IcLock s={17} />,
+    neutral: <IcArchive s={17} />,
   };
   return (
     <div
