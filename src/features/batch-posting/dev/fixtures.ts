@@ -1,5 +1,8 @@
+import type { RegionOption } from '../components/RepairPaths';
 import type {
   BatchDetail,
+  InsurerRepairRow,
+  ShopRepairRow,
   BatchDocument,
   BatchFileSummary,
   BatchHistoryRow,
@@ -298,3 +301,72 @@ export const DETAIL_FAILED = detail({
   status: 'FAILED', itemCount: 0, files: [], items: [],
   notes: 'ECONNRESET: socket hang up while writing CA_AR',
 });
+
+// ── Repair paths ─────────────────────────────────────────────────────────────
+
+function insurer(over: Partial<InsurerRepairRow> = {}): InsurerRepairRow {
+  return {
+    insurerId: 'i1', code: 'ALLST', name: 'Allstate Canada', country: 'CA',
+    financeCustomerNumber: null, financeCustomerNumberUs: null,
+    usNumberIsOverrideOnly: true,
+    claimsHeld: 62, maxRunCount: 6, usShopClaimsHeld: 0,
+    sampleControlNos: ['2000016'], ...over,
+  };
+}
+
+export const INSURERS: InsurerRepairRow[] = [
+  insurer({ insurerId: 'i1', name: 'Allstate Canada', claimsHeld: 62, maxRunCount: 6 }),
+  insurer({ insurerId: 'i2', code: 'PROG', name: 'Progressive', country: 'US', claimsHeld: 41, maxRunCount: 4, usShopClaimsHeld: 41 }),
+  // Has a base number AND a genuine US override — proves the override renders as a value.
+  insurer({
+    insurerId: 'i3', code: 'INTACT', name: 'Intact Insurance', claimsHeld: 18, maxRunCount: 2,
+    financeCustomerNumber: '0850880', financeCustomerNumberUs: '2658698',
+  }),
+  // Base number set, US blank — must render an EM DASH, never "Missing".
+  insurer({
+    insurerId: 'i4', code: 'DESJ', name: 'Desjardins', claimsHeld: 9, maxRunCount: 1,
+    financeCustomerNumber: '850881',
+  }),
+];
+
+export const INSURER_UNLINKED = { count: 3 };
+
+export const INSURER_BLOCKING = insurer();
+export const INSURER_SAVED    = insurer({ financeCustomerNumber: '0850880' });
+
+function shop(over: Partial<ShopRepairRow> = {}): ShopRepairRow {
+  return {
+    shopId: 's1', code: '8095419', name: 'Speedy Glass of Abbotsford',
+    country: null, province: null, parentAccountNumber: null,
+    apVendorAccount: '8095419', apVendorAccountFromCode: true,
+    regionCode: null, isCorporate: false,
+    claimsHeld: 29, maxRunCount: 6, sampleControlNos: ['2000016'], ...over,
+  };
+}
+
+export const SHOPS: ShopRepairRow[] = [
+  shop({ shopId: 's1', claimsHeld: 29, maxRunCount: 6 }),
+  // A real parent account — must show the account, NOT "from code".
+  shop({
+    shopId: 's2', code: '8096395', name: 'City Auto Glass', claimsHeld: 12, maxRunCount: 3,
+    parentAccountNumber: '8096000', apVendorAccount: '8096000', apVendorAccountFromCode: false,
+  }),
+  // The legacy record whose name is literally "-" — API labels it, we italicise it.
+  shop({ shopId: 's3', code: '8097192', name: 'Shop 8097192', claimsHeld: 29, maxRunCount: 2 }),
+];
+
+export const SHOP_BLOCKING = shop();
+export const SHOP_SAVED     = shop({
+  country: 'CA', province: 'ON', regionCode: '002',
+  parentAccountNumber: '8096395', apVendorAccount: '8096395', apVendorAccountFromCode: false,
+});
+
+/** A slice of the 65 resolvable pairs. 'CA' as a PROVINCE is California, not Canada. */
+export const REGIONS: RegionOption[] = [
+  { country: 'CA', province: 'ON', code: '002', label: 'Ontario' },
+  { country: 'CA', province: 'BC', code: '003', label: 'British Columbia' },
+  { country: 'CA', province: 'AB', code: '004', label: 'Alberta' },
+  { country: 'CA', province: 'QC', code: '005', label: 'Quebec' },
+  { country: 'US', province: 'CA', code: '101', label: 'California' },
+  { country: 'US', province: 'NY', code: '102', label: 'New York' },
+];

@@ -3,6 +3,12 @@ import type { ReactNode } from 'react';
 import { BatchDetail } from '../components/BatchDetail';
 import { BatchHistory } from '../components/BatchHistory';
 import { ExceptionQueue } from '../components/ExceptionQueue';
+import {
+  InsurerEditor,
+  InsurerWorklist,
+  ShopEditor,
+  ShopWorklist,
+} from '../components/RepairPaths';
 import { RunBatch } from '../components/RunBatch';
 import * as F from './fixtures';
 
@@ -188,6 +194,42 @@ export function BatchPostingGalleryPage() {
               query={{ take: 25, skip: 0 }}
               onQueryChange={noop}
             />
+          </Section>
+        </Group>
+
+        <Group title="Repair path — insurer">
+          <Section id="ins-1" n="1" title="Worklist" note="a repair queue, not a directory — aging first">
+            <InsurerWorklist insurers={F.INSURERS} unlinked={F.INSURER_UNLINKED} totalHeld={183} />
+          </Section>
+
+          <Section id="ins-2" n="2" title="Editor · blocking" note="arrive with context: how many claims, for how many runs">
+            <InsurerEditor insurer={F.INSURER_BLOCKING} />
+          </Section>
+
+          <Section id="ins-3" n="3" title="Saved · released" note="name the consequence, never a generic toast">
+            <InsurerEditor insurer={F.INSURER_SAVED} saved />
+          </Section>
+
+          <Section id="ins-4" n="4" title="Worklist cleared" note="nothing held on a carrier account">
+            <InsurerWorklist insurers={[]} unlinked={null} totalHeld={0} />
+          </Section>
+        </Group>
+
+        <Group title="Repair path — shop">
+          <Section id="shp-1" n="1" title="Worklist, grouped by cause" note="NO_REGION is the only reachable cause — still a group">
+            <ShopWorklist shops={F.SHOPS} totalHeld={70} />
+          </Section>
+
+          <Section id="shp-2" n="2" title="Editor · blocking (no region)" note="the anti-guessing panel shows Unresolved">
+            <ShopEditor shop={F.SHOP_BLOCKING} regions={F.REGIONS} />
+          </Section>
+
+          <Section id="shp-3" n="3" title="Saved · exportable now" note="resolved values with their source">
+            <ShopEditor shop={F.SHOP_SAVED} regions={F.REGIONS} saved />
+          </Section>
+
+          <Section id="shp-4" n="4" title="Worklist cleared">
+            <ShopWorklist shops={[]} totalHeld={0} />
           </Section>
         </Group>
       </div>
