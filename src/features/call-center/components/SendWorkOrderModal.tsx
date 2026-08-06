@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
+
+/**
+ * Shared between this modal (which starts the toast) and the claim page (which resolves it once
+ * the send is confirmed), so one action produces one notification.
+ */
+export const workOrderToastId = (controlNo: string) => `work-order-send-${controlNo}`;
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Modal } from '../../../components/ui/Modal';
@@ -147,7 +153,18 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, defaultEmail, onSen
       // Remembered so this modal stops asserting "not sent" while the send is in flight, and so
        // the send button cannot be pressed a second time for the same work order.
       setJustSent(true);
-      toast.success(`Sending work order to ${recipient}`);
+      /*
+       * ONE toast, replaced in place, not two notifications for one action.
+       *
+       * The id is derived from the control number so the page's confirmation poll can resolve
+       * THIS toast rather than stacking a second one underneath it. Sonner replaces by id, so
+       * "Sending…" becomes "Sent" where it already is.
+       *
+       * `loading` rather than `success`: nothing has succeeded yet — the request returns before
+       * the mail server answers, and a green tick at this moment would be claiming delivery we
+       * have no basis for.
+       */
+      toast.loading(`Sending work order to ${recipient}`, { id: workOrderToastId(claim.controlNo) });
       onSendComplete();
       onClose();
     } catch (err) {

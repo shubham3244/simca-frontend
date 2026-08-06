@@ -56,7 +56,7 @@ import { vehiclesApi, type VehicleLookupItem } from '../api/vehicles.api';
 import type { ApiErrorResponse } from '../../../types/api.types';
 import { CopyBlocksModal } from '../components/CopyBlocksModal';
 import { ExistingClientSearchModal } from '../components/ExistingClientSearchModal';
-import { SendWorkOrderModal } from '../components/SendWorkOrderModal';
+import { SendWorkOrderModal, workOrderToastId } from '../components/SendWorkOrderModal';
 import { DocumentsSection } from '../components/DocumentsSection';
 import { AddNagsModal } from '../components/AddNagsModal';
 import { AccessoryWizard } from '../components/AccessoryWizard';
@@ -1275,6 +1275,9 @@ export function NewClaimPage() {
                      */
                     toast.success(
                       `Work order sent to ${fresh.workOrder.sentToEmail ?? 'the shop'}`,
+                      // Same id as the modal's "Sending…" toast, so this REPLACES it rather than
+                      // stacking a second notification for one action.
+                      { id: workOrderToastId(savedClaim.controlNo) },
                     );
                     return;
                   }
@@ -1287,6 +1290,7 @@ export function NewClaimPage() {
                    */
                   toast.warning(
                     'Still sending — no confirmation yet. Check View Logs on this claim for the outcome.',
+                    { id: workOrderToastId(savedClaim.controlNo) },
                   );
                 })
                 .catch(() => {
