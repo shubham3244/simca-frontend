@@ -514,12 +514,45 @@ export function BatchDetail({
   const reaped   = batch.voidOrigin === 'REAPER';
   const statusLabel = aborted ? 'ABORTED' : batch.status;
 
+  /**
+   * A run still in progress. It has no files yet, no documents, and — critically — must not be
+   * offered either destructive action.
+   *
+   * `hasFiles` was `!voided && !failed`, which is TRUE for a RUNNING batch, so this screen
+   * rendered "Mark uploaded…" for a run that was still building. That is the single worst
+   * action available anywhere in the product: `uploadedTo365` is at once the reaper's exclusion
+   * filter, the server's refusal condition for voiding, and irreversible. Marking a RUNNING
+   * batch meant it could never be reaped, never be voided and never leave RUNNING, so the
+   * single-RUNNING index refused every future run with a 409 permanently and its documents
+   * stayed CLAIMED forever. Recovery took manual SQL.
+   *
+   * And it was reachable in two clicks: history renders RUNNING rows, the row is the link, and
+   * the page then showed the green "nothing was held back" banner with both buttons enabled.
+   *
+   * The server refuses this now as well. Both belong: the API must not depend on a screen
+   * behaving, and the screen must not offer an action it knows will fail.
+   */
+  const running = batch.status === 'RUNNING';
+
   const files = batch.files ?? NO_FILES;
   const items = batch.items ?? NO_ITEMS;
   // A voided batch's files are no longer a deliverable and the server refuses to serve
   // them; a failed run wrote none it can vouch for. Documents survive a void as evidence.
-  const hasFiles = !voided && !failed;
+  // A RUNNING run has not written any yet.
+  const hasFiles = !voided && !failed && !running;
   const hasDocs  = !failed && items.length > 0;
+
+  /*
+   * The two destructive actions have DIFFERENT preconditions, and collapsing them onto one
+   * `hasFiles` flag is what put "Mark uploaded…" on a RUNNING batch.
+   *
+   * Voiding a RUNNING batch is legitimate and necessary — it is the escape hatch the run
+   * screen's own refusal card points at ("void it if it is stuck"), and the server permits it.
+   * Marking uploaded is only meaningful once a run has FINISHED and produced files someone
+   * could actually have imported.
+   */
+  const canVoid = !uploaded && !voided;
+  const canMarkUploaded = !uploaded && (batch.status === 'COMPLETED' || batch.status === 'PARTIAL');
 
   const held = Math.max(0, batch.consideredCount - batch.itemCount);
   const warnCount = items.filter((i) => i.status === 'WARN').length;
@@ -612,7 +645,7 @@ export function BatchDetail({
           <div className={bpCardAct}>
             {/* After upload these are REMOVED, not disabled. A greyed control that errors
                 on click invites the attempt and teaches people to click through warnings. */}
-            {!uploaded && hasFiles && (
+            {canVoid && (
               <button
                 type="button"
                 className={cn(bpBtnGhost, bpBtnSm, 'border-bp-danger-line text-bp-danger hover:bg-bp-danger-soft')}
@@ -623,7 +656,7 @@ export function BatchDetail({
             )}
             {/* Upload removes two buttons and ADDS none: a header "Download files" would
                 duplicate the per-file buttons already on the rows. */}
-            {!uploaded && hasFiles && (
+            {canMarkUploaded && (
               <button type="button" className={cn(bpBtnPrimary, bpBtnSm)} onClick={() => setDialog(true)}>
                 <IcLock s={14} /> Mark uploaded…
               </button>
@@ -834,7 +867,7 @@ export function BatchDetail({
             </div>
           )}
 
-          {!uploaded && hasFiles && (
+          {canMarkUploaded && (
             <div className={revNote}>
               <IcWarn s={15} className="mt-px shrink-0 text-bp-warn" />
               <div><RevNote /></div>
