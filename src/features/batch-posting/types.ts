@@ -355,6 +355,18 @@ export interface RunSummary {
   invariant: { holds: boolean; partyTotal: number; expected: number };
   /** Present only when a safety check refused the run. */
   aborted?: string;
+  /**
+   * PREVIEW ONLY: how many entries are actually waiting, and whether the preview saw all of
+   * them.
+   *
+   * `preview()` prepares at most 500 documents so the screen stays responsive; a real run claims
+   * EVERY pending entry before its cutoff. With a larger pool the totals, the digest and the
+   * button's document count all described the first 500 and the run then posted the lot — so the
+   * screen has to be able to say "previewing 500 of 800" rather than imply it saw everything.
+   * Optional because only preview() sends them.
+   */
+  pendingTotal?: number;
+  truncated?: boolean;
 }
 
 /** The pending pool panel: audited claims waiting for the next run, oldest first. */

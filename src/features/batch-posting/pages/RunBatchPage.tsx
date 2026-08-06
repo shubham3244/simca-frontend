@@ -61,6 +61,8 @@ function warnCountOf(digest: DigestGroup[]): number {
 function toPreview(s: RunSummary, previewedAt: string, lastRunAt: string | null): RunPreview {
   return {
     readyCount:  s.considered,
+    // Only when the server says it could not see the whole pool — undefined keeps the note off.
+    previewedOf: s.truncated ? s.pendingTotal : undefined,
     willExport:  s.included,
     heldCount:   s.excluded,
     warnCount:   warnCountOf(s.digest),

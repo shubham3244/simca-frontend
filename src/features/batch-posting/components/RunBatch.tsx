@@ -58,6 +58,8 @@ export interface PreviewCause {
 
 export interface RunPreview {
   readyCount:  number;
+  /** Set only when the preview could not examine the whole pending pool. */
+  previewedOf?: number;
   willExport:  number;
   heldCount:   number;
   /** Documents that will export CARRYING a warning. Never blocks; suppressed at zero. */
@@ -772,6 +774,21 @@ export function RunBatch({
           <span className={seg}>
             <span className={sentenceN}>{preview.readyCount}</span> claims ready
           </span>
+          {/*
+            The preview is capped and the run is not, so when the pool is bigger than the cap the
+            figures on this card describe a SUBSET of what pressing Run will post. Stated inline
+            next to the count it qualifies rather than as a footnote, because it changes what
+            every other number on the card means.
+          */}
+          {preview.previewedOf !== undefined && (
+            <>
+              <span className={sentenceSep}>·</span>
+              <span className={cn(seg, 'text-bp-warn-text')}>
+                previewed {preview.readyCount} of <b>{preview.previewedOf}</b> waiting — the run
+                posts all of them
+              </span>
+            </>
+          )}
           <span className={sentenceSep}>·</span>
           <span className={seg}>
             <span className={allClear ? cn(sentenceN, 'text-bp-ok-text') : sentenceN}>

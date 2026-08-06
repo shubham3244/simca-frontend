@@ -306,7 +306,9 @@ function DocRow({ doc }: { doc: SideDoc }) {
               to check the figure in the row above — which is the whole reason to open it. */}
           <div className={glTotal}>
             <span />
-            <span>Document total — {plural(doc.lines.length, 'line', 'lines')}</span>
+            {/* Named for WHAT it totals. "Document total" alone reads as the document's
+                amount, which is the party line — the opposite sign and a different number. */}
+            <span>G/L lines total — {plural(doc.lines.length, 'line', 'lines')}</span>
             <span className={r}>{doc.lines[0]?.regionCode}</span>
             <span className={cn(r, 'tabular-nums font-bold text-bp-ink')}>{amt(doc.total)}</span>
           </div>
@@ -894,13 +896,29 @@ export function BatchDetail({
                 ))}
               </div>
 
-              {/* Switching sides flips every sign, so the side and its meaning are stated
-                  together — a column of negatives with no explanation reads as an error. */}
+              {/*
+                Switching sides flips every sign, so the side and its meaning are stated
+                together — a column of negatives with no explanation reads as an error.
+
+                The signs here describe the G/L LINES, which is what this table shows. That is
+                the opposite of the party line's sign, and the copy previously stated the party
+                line's: "Showing the AP side … so amounts are negative" sat directly above a
+                column of positives, with the AR side mirroring the same error. On a screen whose
+                footer invites line-by-line reconciliation against the CSV, prose that
+                contradicts the visible column makes the reader distrust one or the other.
+
+                Per posting-document.builder: on AP the G/L lines are positive (fees and the
+                deductible negative) and the Vendor party line is −Σ(G/L); on AR the G/L lines
+                are negative and the Customer party line is positive. The file's control total is
+                the PARTY total, which is why CA_AP's is negative while this table adds to a
+                positive — and saying so is the only way the two numbers stop looking like a
+                contradiction.
+              */}
               <span className="min-w-0 text-[11.5px] text-bp-muted">
                 {side === 'AP' ? (
-                  <>Showing the <b className="text-bp-ink-2">AP</b> side — what TAG pays out, so amounts are negative. The AR side bills the carrier and its amounts are positive.</>
+                  <>Showing the <b className="text-bp-ink-2">AP</b> side — what TAG pays the shop. These G/L lines are positive and are offset by one negative <b className="text-bp-ink-2">Vendor</b> line per document, which is what the file&rsquo;s negative control total adds up.</>
                 ) : (
-                  <>Showing the <b className="text-bp-ink-2">AR</b> side — what the carrier is billed, so amounts are positive. The AP side pays the shop and its amounts are negative.</>
+                  <>Showing the <b className="text-bp-ink-2">AR</b> side — what the carrier is billed. These G/L lines are negative and are offset by one positive <b className="text-bp-ink-2">Customer</b> line per document, which is what the file&rsquo;s positive control total adds up.</>
                 )}
               </span>
 
@@ -923,7 +941,7 @@ export function BatchDetail({
                 <span>Document</span>
                 <span>Party</span>
                 <span className={r}>G/L lines</span>
-                <span className={r}>Document total</span>
+                <span className={r}>G/L lines total</span>
                 <span className={r}>Findings</span>
               </div>
               {docs.length === 0 ? (
