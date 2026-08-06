@@ -1,6 +1,5 @@
 import { useState } from 'react';
 
-import { Modal } from '../../../components/ui/Modal';
 import { cn } from '../../../utils/cn';
 import type { BatchStatus, BatchTrigger, VoidOrigin } from '../types';
 import { plural } from '../format';
@@ -20,10 +19,6 @@ import {
   bpEmptyIcon,
   bpEmptySub,
   bpEmptyTitle,
-  bpHint,
-  bpInput,
-  bpLabel,
-  bpLabelReq,
   IcArchive,
   IcClock,
   IcCopy,
@@ -37,6 +32,7 @@ import {
   IcWarn,
   RevNote,
 } from './BatchPostingShared';
+import { VoidBatchDialog } from './VoidBatchDialog';
 
 /**
  * Run a batch — the finance operator's everyday surface, in 12 moments.
@@ -366,80 +362,17 @@ export function RunBatch({
   onOpenHistory,
   className,
 }: RunBatchProps) {
-  const [reason, setReason] = useState('');
-  const REASON_MIN = 10;
 
   // ── 5d · void confirmation ─────────────────────────────────────────────────
-  // A real modal rather than the mock's inline scrim, so it inherits the repo's ESC,
-  // scroll-lock and focus-restore. The reason has a genuine minLength: "wrong" is not
-  // something a person reading history in six months can act on.
+  // The shared dialog, not a local copy: it is offered from here AND from batch detail, and
+  // two copies of a consequence statement drift silently.
   const voidDialog = voidTarget ? (
-    <Modal
-      isOpen
-      onClose={() => onCancelVoid?.()}
-      maxWidth="md"
-      ariaLabel="Void this batch?"
-      contentClassName="p-0"
-    >
-      <div className="flex items-start gap-[13px] px-[22px] pt-5 pb-[14px]">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-bp-warn-soft text-bp-warn">
-          <IcWarn s={15} />
-        </div>
-        <div>
-          <h3 className="m-0 text-[16px] font-bold text-bp-navy">Void this batch?</h3>
-          <p className="m-0 mt-1 text-[12.5px] leading-[1.55] text-bp-muted">
-            All <b>{plural(voidTarget.emitted, 'document', 'documents')}</b> go back to the
-            pending pool and are re-exported by the next run: voiding{' '}
-            <b>does not count against them</b>, so their held count does not go up. The{' '}
-            {plural(voidTarget.fileCount, 'file', 'files')}{' '}
-            {voidTarget.fileCount === 1 ? 'is' : 'are'} nullified. The batch stays in history
-            marked VOIDED with your reason recorded.
-          </p>
-        </div>
-      </div>
-
-      <div className="px-[22px] pb-[18px]">
-        <label className={bpLabel} htmlFor="void-reason">
-          Reason <span className={bpLabelReq}>*</span>
-        </label>
-        <input
-          id="void-reason"
-          type="text"
-          required
-          aria-required="true"
-          minLength={REASON_MIN}
-          aria-describedby="void-reason-hint"
-          placeholder="Why is this batch being voided?"
-          className={bpInput}
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-        />
-        <div className={bpHint} id="void-reason-hint">
-          Recorded on the batch and shown in history — write what someone reading this in
-          six months would need.
-        </div>
-      </div>
-
-      <div className="flex justify-end gap-2.5 border-t border-bp-line-2 bg-[#FAFBFC] px-[22px] py-[14px]">
-        <button type="button" className={bpBtnGhost} onClick={() => onCancelVoid?.()}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          className={cn(
-            'inline-flex cursor-pointer items-center gap-2 rounded-[9px] border border-transparent',
-            'bg-bp-danger px-[18px] py-[11px] text-[13.5px] font-semibold text-white hover:bg-[#A82820]',
-            'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bp-brand',
-            'disabled:cursor-not-allowed disabled:bg-[#E3E7EE] disabled:text-bp-muted-2 disabled:hover:bg-[#E3E7EE]',
-          )}
-          disabled={reason.trim().length < REASON_MIN}
-          aria-describedby="void-reason-hint"
-          onClick={() => onConfirmVoid?.(reason.trim())}
-        >
-          Void batch
-        </button>
-      </div>
-    </Modal>
+    <VoidBatchDialog
+      emitted={voidTarget.emitted}
+      fileCount={voidTarget.fileCount}
+      onConfirm={(reason) => onConfirmVoid?.(reason)}
+      onCancel={() => onCancelVoid?.()}
+    />
   ) : null;
 
   // ── 3 · running ────────────────────────────────────────────────────────────

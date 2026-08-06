@@ -143,13 +143,74 @@ test.describe('batch posting — live', () => {
     // The server's own filename, so the mark-uploaded dialog cannot name a different file.
     expect(saved.suggestedFilename()).toMatch(/^(CA|US)_(AP|AR)_\d{8}_\d{4}\.csv$/);
 
+    // BOTH files, not just the first. They are a PAIR — AP pays the shop, AR bills the
+    // carrier — and finance imports both; verifying one and claiming both is how a broken
+    // second download reaches production. They must also be DIFFERENT files.
+    const second = page.getByRole('button', { name: /Download/ }).nth(1);
+    await expect(second).toBeVisible();
+    const [saved2] = await Promise.all([
+      page.waitForEvent('download', { timeout: 30_000 }),
+      second.click(),
+    ]);
+    expect(saved2.suggestedFilename()).toMatch(/^(CA|US)_(AP|AR)_\d{8}_\d{4}\.csv$/);
+    expect(saved2.suggestedFilename()).not.toBe(saved.suggestedFilename());
+
     // THE CRASH CHECK. A bare @Res() on this route killed the process on exactly this
     // request — 200 delivered, then gone. If it is still alive, the next call succeeds.
     const me = await page.request.get('/api/v1/auth/me');
     expect(me.ok(), 'the backend died after a successful download').toBeTruthy();
   });
 
+  test('voiding through the dialog returns the documents and refuses the download after', async ({ page }) => {
+    /**
+     * Voids the batch the run test created, rather than making its own.
+     *
+     * The first attempt ran a fresh batch here and SKIPPED, because the earlier tests had
+     * already consumed every pending entry — and a skipped test reads as a passing one in a
+     * summary while verifying nothing. Voiding the existing batch is also the truer
+     * sequence: a void RETURNS its documents to the pool, which is exactly what gives the
+     * upload test below something to run.
+     */
+    await page.goto(`${RUN}/history`);
+    await page.locator('tbody tr[role="button"]').first().click();
+    await expect(page.getByRole('button', { name: /Void batch/ })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: /Void batch/ }).click();
+
+    // The reason is genuinely required: the confirm stays disabled until one is typed, and
+    // "wrong" is not something a person reading history in six months can act on.
+    const confirm = page.getByRole('button', { name: 'Void batch', exact: true });
+    await expect(confirm).toBeDisabled();
+    await page.locator('#void-reason').fill('live e2e — verifying the void path');
+    await expect(confirm).toBeEnabled();
+
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/void') && r.request().method() === 'POST', { timeout: 30_000 }),
+      confirm.click(),
+    ]);
+
+    // History now shows it voided, and its files are marked invalid rather than absent —
+    // "no files" would be a different fact (nothing was ever written).
+    await page.goto(`${RUN}/history`);
+    const voided = page.locator('tbody tr[role="button"]', { hasText: 'VOIDED' }).first();
+    await expect(voided).toBeVisible({ timeout: 20_000 });
+    await expect(voided.getByText('Files no longer valid')).toBeVisible();
+
+    // And the documents really came back: the preview can offer them again.
+    await page.goto(RUN);
+    await expect(page.getByRole('button', { name: /Run batch — \d+ documents/ }))
+      .toBeEnabled({ timeout: 20_000 });
+  });
+
   test('marking uploaded is gated, irreversible, and REMOVES void from the DOM', async ({ page }) => {
+    // Runs its own batch on the documents the void just released — the void test leaves the
+    // newest history row VOIDED, which has nothing to upload.
+    await page.goto(RUN);
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/batch-posting/run') && r.request().method() === 'POST', { timeout: 60_000 }),
+      page.getByRole('button', { name: /Run batch — \d+ documents/ }).click(),
+    ]);
+    await expect(page.getByText(/documents emitted/).first()).toBeVisible({ timeout: 60_000 });
+
     await page.goto(`${RUN}/history`);
     await page.locator('tbody tr[role="button"]').first().click();
 
@@ -188,13 +249,29 @@ test.describe('batch posting — live', () => {
 
   test('an uploaded batch can no longer be voided, and history says so', async ({ page }) => {
     await page.goto(`${RUN}/history`);
-    const uploaded = page.locator('tbody tr', { hasText: /UPLOADED|PARTIAL|COMPLETED/ }).first();
-    await expect(uploaded).toBeVisible({ timeout: 20_000 });
-    // The Uploaded column is the key one — it must now show a timestamp, not "Not yet".
-    await expect(page.getByText(/Not yet/).first().or(page.locator('tbody'))).toBeVisible();
-    const body = (await page.locator('tbody').innerText()).toLowerCase();
-    expect(body).not.toContain('nan');
-    expect(body).not.toContain('undefined');
-    expect(body).not.toContain('[object object]');
+    // The batch just uploaded shows a TIMESTAMP in the Uploaded column, not "Not yet" —
+    // that column is the whole reason this screen exists.
+    const rows = page.locator('tbody');
+    await expect(rows.first()).toBeVisible({ timeout: 20_000 });
+    const all = (await rows.allInnerTexts()).join(String.fromCharCode(10));
+    expect(all, 'the uploaded batch should be dated, not "Not yet"').toMatch(/\d{1,2} \w{3}, \d{1,2}:\d{2}/);
+
+    /*
+     * No placeholder leaked into any row.
+     *
+     * The previous version of this asserted
+     *   getByText(/Not yet/).first().or(page.locator('tbody'))
+     * which is a TAUTOLOGY — it passes whenever a tbody exists, so it verified nothing while
+     * looking like a real check. It also tripped strict mode, because this table renders one
+     * <tbody> per row so the void reason can span all columns; a bare locator('tbody')
+     * matches several. Scanning every row's text is both honest and what was intended.
+     *
+     * These three strings are the visible signature of the bugs this feature actually had:
+     * NaN from summing string amounts, undefined from a renamed field, and [object Object]
+     * from the Decimal that serialised to {}.
+     */
+    for (const bad of ['nan', 'undefined', '[object object]']) {
+      expect(all.toLowerCase(), `a row rendered "${bad}"`).not.toContain(bad);
+    }
   });
 });
