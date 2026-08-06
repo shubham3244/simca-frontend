@@ -334,6 +334,18 @@ export interface RunSummary {
     checksum:     string;
     blobUri?:     string;
   }>;
+  /**
+   * The reaper timeout, in minutes. Served on this 200 because the 409 that needs it
+   * CANNOT deliver it: the platform's exception filter keeps only `message` and rebuilds
+   * the envelope, so every extra field on a ConflictException payload is discarded. Quote
+   * this, never a literal 30.
+   */
+  staleAfterMinutes: number;
+  /**
+   * The run currently in flight, or null. Same reason — a refused second run has to name
+   * the run blocking it, and the 409 cannot carry that either.
+   */
+  runningBatch: { id: string; startedAt: string; trigger: BatchTrigger } | null;
   digest: DigestGroup[];
   /**
    * The hard cross-check: every emitted party line must sum to exactly the negated fee
