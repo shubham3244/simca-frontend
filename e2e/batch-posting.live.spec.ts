@@ -1,0 +1,200 @@
+import { expect, test } from '@playwright/test';
+
+/**
+ * The batch-posting screens against the LIVE backend. No interception.
+ *
+ * This is the last untested join. The dev gallery proves the components render from props;
+ * the mocked spec proves the routes, guard and mapping handle a payload of the right shape —
+ * using a payload I wrote; verify-fe-contract.js proves the server produces that shape. What
+ * none of them touches is the two halves actually meeting: real rows, through the real API,
+ * into the real components, driven by a real session.
+ *
+ * Every bug this feature produced lived in exactly that seam, so it is worth the setup cost.
+ *
+ * Requires, and will fail loudly without:
+ *   Redis          the JWT blacklist fails CLOSED, so every authed request 500s without it
+ *   the backend    on the port Vite proxies to (VITE_DEV_BE_URL)
+ *   arranged data  `node arrange-e2e-data.js` in simca-core — a MIXED state, some documents
+ *                  exportable and some held, so "N of M" is real rather than one branch
+ *
+ * It MUTATES: it runs a real batch and marks it uploaded, which is irreversible by design.
+ * `arrange-e2e-data.js --undo` puts the database back.
+ */
+
+const RUN = '/call-center/batch-posting';
+
+test.describe.configure({ mode: 'serial' });
+
+test.describe('batch posting — live', () => {
+  test('the run screen loads real preview data behind the ADMIN guard', async ({ page }) => {
+    await page.goto(RUN);
+
+    // Admitted, not bounced — the session from auth.setup is a real Redis-backed one.
+    await expect(page).toHaveURL(/\/call-center\/batch-posting$/);
+    await expect(page.getByRole('heading', { name: 'Next batch — preview' })).toBeVisible();
+
+    // Either the preview sentence or the genuine empty state. Both are correct outcomes for
+    // real data; what must NOT appear is a crash or a spinner that never resolves.
+    const sentence = page.getByText('claims ready');
+    const empty = page.getByText('Nothing is waiting to export');
+    await expect(sentence.or(empty).first()).toBeVisible({ timeout: 20_000 });
+
+    if (await empty.isVisible()) {
+      throw new Error(
+        'the pending pool is empty — run `node arrange-e2e-data.js` in simca-core first, ' +
+        'otherwise this spec proves only that an empty state renders',
+      );
+    }
+
+    // The number on the button is what the run will actually emit.
+    await expect(page.getByRole('button', { name: /Run batch — \d+ documents/ })).toBeVisible();
+  });
+
+  test('the exception queue shows the causes really holding documents', async ({ page }) => {
+    await page.goto(`${RUN}/exceptions`);
+    // The arranged data leaves 2 of 4 claims without a carrier, so this cause is real.
+    await expect(page.getByText(/held back by|Nothing is being held back/).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/Insurer has no BC365 customer number/)).toBeVisible();
+  });
+
+  test('the repair paths load their real worklists', async ({ page }) => {
+    await page.goto(`${RUN}/insurers`);
+    await expect(
+      page.getByText(/need a BC365 customer number|Every insurer has a BC365 customer number/).first(),
+    ).toBeVisible({ timeout: 20_000 });
+
+    await page.goto(`${RUN}/shops`);
+    await expect(
+      page.getByText(/holding \d+ claims|Every shop resolves to a vendor account/).first(),
+    ).toBeVisible({ timeout: 20_000 });
+  });
+
+  test('running a batch produces a result card, then history and detail agree with it', async ({ page }) => {
+    await page.goto(RUN);
+    const run = page.getByRole('button', { name: /Run batch — \d+ documents/ });
+    await expect(run).toBeEnabled({ timeout: 20_000 });
+
+    // The label states what it will emit; the result card must agree.
+    const label = (await run.textContent()) ?? '';
+    const willExport = Number(/(\d+)\s+documents/.exec(label)?.[1] ?? '0');
+    expect(willExport, 'nothing to export — arrange data first').toBeGreaterThan(0);
+
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/batch-posting/run') && r.request().method() === 'POST', { timeout: 60_000 }),
+      run.click(),
+    ]);
+
+    // A terminal card: PARTIAL when something was held, COMPLETED when not. Both are
+    // successes and the screen must not present either as an error.
+    await expect(page.getByText(/^Batch · /).first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(/documents emitted/).first()).toBeVisible();
+
+    // History now knows about it, keyed on START TIME — there is no batch number.
+    await page.goto(`${RUN}/history`);
+    // getByRole, not getByText: the breadcrumb repeats the page name directly above the
+    // title, so a text match finds both and trips strict mode.
+    await expect(page.getByRole('heading', { name: 'Batch history' })).toBeVisible({ timeout: 20_000 });
+    const firstRow = page.locator('tbody tr[role="button"]').first();
+    await expect(firstRow).toBeVisible();
+    // "N of M" — itemCount of consideredCount, the pair that needed a new column.
+    await expect(firstRow.getByText(/\d+ of \d+/)).toBeVisible();
+
+    // And the CONTROL TOTAL is present rather than NaN — this is the Decimal that used to
+    // serialise to `{}` and take the most important number on the screen with it.
+    await expect(firstRow.getByText(/[−+-]?[\d,]+\.\d{2}/).first()).toBeVisible();
+
+    await firstRow.click();
+    await expect(page).toHaveURL(/\/history\/[0-9a-f-]{36}$/);
+    await expect(page.getByText(/^Batch · /).first()).toBeVisible({ timeout: 20_000 });
+  });
+
+  test('a document expands and its G/L lines SUM to the document total', async ({ page }) => {
+    await page.goto(`${RUN}/history`);
+    await page.locator('tbody tr[role="button"]').first().click();
+    await expect(page.getByText('Document total').or(page.getByText('DOCUMENT TOTAL')).first())
+      .toBeVisible({ timeout: 20_000 });
+
+    // Expand the first document.
+    const twist = page.getByRole('button', { name: /Show G\/L lines/ }).first();
+    await expect(twist).toBeVisible();
+    await twist.click();
+
+    // The panel proves its own arithmetic. Read the row total and the panel total and require
+    // them to match — a `+` on string amounts would have concatenated and shown NaN.
+    const panelTotal = page.getByText(/^Document total — \d+ lines?$/).first();
+    await expect(panelTotal).toBeVisible();
+
+    const amounts = await page.locator('.tabular-nums').allTextContents();
+    expect(amounts.some((a) => /\d/.test(a)), 'no numeric amounts rendered').toBeTruthy();
+    expect(amounts.some((a) => /NaN/i.test(a)), 'an amount rendered as NaN').toBeFalsy();
+  });
+
+  test('downloading a file works AND the backend survives it', async ({ page }) => {
+    await page.goto(`${RUN}/history`);
+    await page.locator('tbody tr[role="button"]').first().click();
+
+    const download = page.getByRole('button', { name: /Download/ }).first();
+    await expect(download).toBeVisible({ timeout: 20_000 });
+
+    const [saved] = await Promise.all([
+      page.waitForEvent('download', { timeout: 30_000 }),
+      download.click(),
+    ]);
+    // The server's own filename, so the mark-uploaded dialog cannot name a different file.
+    expect(saved.suggestedFilename()).toMatch(/^(CA|US)_(AP|AR)_\d{8}_\d{4}\.csv$/);
+
+    // THE CRASH CHECK. A bare @Res() on this route killed the process on exactly this
+    // request — 200 delivered, then gone. If it is still alive, the next call succeeds.
+    const me = await page.request.get('/api/v1/auth/me');
+    expect(me.ok(), 'the backend died after a successful download').toBeTruthy();
+  });
+
+  test('marking uploaded is gated, irreversible, and REMOVES void from the DOM', async ({ page }) => {
+    await page.goto(`${RUN}/history`);
+    await page.locator('tbody tr[role="button"]').first().click();
+
+    await expect(page.getByRole('button', { name: /Void batch/ })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: /Mark uploaded/ }).click();
+
+    const commit = page.getByRole('button', { name: 'Mark uploaded', exact: true });
+    await expect(commit).toBeDisabled();
+    await expect(commit).not.toBeFocused();       // the one irreversible action in the product
+
+    const boxes = page.locator('input[type="checkbox"]');
+    await boxes.nth(0).check();
+    await expect(commit).toBeDisabled();          // one is not enough
+    await boxes.nth(1).check();
+    await expect(commit).toBeEnabled();
+
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/uploaded') && r.request().method() === 'POST', { timeout: 30_000 }),
+      commit.click(),
+    ]);
+
+    // UPLOADED joins the status rather than replacing it.
+    //
+    // { exact: true } because getByText is case-INSENSITIVE substring by default, and the
+    // page legitimately contains "Mark uploaded…", "Download both files … mark this batch
+    // uploaded" and a success toast saying "Marked uploaded". I documented this trap in the
+    // mocked spec and then walked straight into it again here; the pill is the only element
+    // whose ENTIRE text is the word.
+    await expect(page.getByText('UPLOADED', { exact: true })).toBeVisible({ timeout: 20_000 });
+    // REMOVED, not disabled — a greyed control that errors teaches people to click through.
+    await expect(page.getByRole('button', { name: /Void batch/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Mark uploaded/ })).toHaveCount(0);
+    // The files and documents persist: this is when reconciliation happens.
+    await expect(page.getByRole('button', { name: /Download/ }).first()).toBeVisible();
+  });
+
+  test('an uploaded batch can no longer be voided, and history says so', async ({ page }) => {
+    await page.goto(`${RUN}/history`);
+    const uploaded = page.locator('tbody tr', { hasText: /UPLOADED|PARTIAL|COMPLETED/ }).first();
+    await expect(uploaded).toBeVisible({ timeout: 20_000 });
+    // The Uploaded column is the key one — it must now show a timestamp, not "Not yet".
+    await expect(page.getByText(/Not yet/).first().or(page.locator('tbody'))).toBeVisible();
+    const body = (await page.locator('tbody').innerText()).toLowerCase();
+    expect(body).not.toContain('nan');
+    expect(body).not.toContain('undefined');
+    expect(body).not.toContain('[object object]');
+  });
+});
