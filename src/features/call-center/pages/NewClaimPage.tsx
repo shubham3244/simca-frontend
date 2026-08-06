@@ -1246,11 +1246,34 @@ export function NewClaimPage() {
           // Prefill the WO recipient with the selected shop's email (if on file).
           defaultEmail={shops.find((s) => s.id === savedClaim.shopId)?.email ?? ''}
           onSendComplete={() => {
-            // Refresh savedClaim so the status panel + audit log reflect
-            // the new state next time the modal opens or View Logs is opened.
-            void claimsApi.findOne(savedClaim.controlNo).then(setSavedClaim).catch(() => {
-              // Non-fatal — toast on the modal already covered the success path.
-            });
+            /*
+             * RE-READ UNTIL THE FLAG LANDS, rather than once immediately.
+             *
+             * The send no longer waits for the mail server, so the 204 arrives BEFORE the backend
+             * has written workOrderSentByEmail — it writes that only once SMTP accepts. A single
+             * immediate refetch therefore stored a claim that still said "not sent", and the modal
+             * then showed a red "The work order hasn't been sent yet" after a send that had
+             * actually succeeded — with nothing stopping the CSR sending a second one.
+             *
+             * So: poll briefly for the flag, and stop as soon as it appears. Bounded at ~10s and
+             * it gives up quietly, because a slow or failed send is not something to spin on
+             * forever — the audit log carries that outcome either way.
+             */
+            let attempts = 0;
+            const poll = () => {
+              attempts += 1;
+              void claimsApi.findOne(savedClaim.controlNo)
+                .then((fresh) => {
+                  setSavedClaim(fresh);
+                  if (!fresh.workOrder?.sentByEmail && attempts < 10) {
+                    window.setTimeout(poll, 1000);
+                  }
+                })
+                .catch(() => {
+                  // Non-fatal — the modal's toast already covered the request itself.
+                });
+            };
+            poll();
           }}
         />
       )}

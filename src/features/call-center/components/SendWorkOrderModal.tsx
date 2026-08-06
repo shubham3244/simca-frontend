@@ -73,6 +73,15 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, defaultEmail, onSen
   const [email, setEmail]                 = useState('');
   const [emailError, setEmailError]       = useState<string | null>(null);
   const [sending, setSending]             = useState(false);
+  /**
+   * A send has been accepted for this modal session.
+   *
+   * The backend answers before the mail server does, so `claim.workOrder.sentByEmail` is still
+   * false for a second or two after a SUCCESSFUL send. Without remembering this locally, the modal
+   * asserted "hasn't been sent yet" and left the send button live — which invited a duplicate work
+   * order to the shop. Reset when the modal reopens, alongside the other per-open state.
+   */
+  const [justSent, setJustSent]           = useState(false);
   const [faxMarking, setFaxMarking]       = useState(false);
   const [downloading, setDownloading]     = useState(false);
 
@@ -89,6 +98,7 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, defaultEmail, onSen
       setFaxMarking(false);
       setDownloading(false);
     }
+    setJustSent(false);
     // defaultEmail intentionally omitted from deps: seed only on open/close
     // transitions, not when the prop changes while the modal is open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -102,6 +112,12 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, defaultEmail, onSen
     if (wo?.sentByFax && wo.faxMarkedAt) {
       return `Marked sent by fax ${formatChatTimestamp(wo.faxMarkedAt)}`;
     }
+    /*
+     * Only claim "not sent" when we know it. The backend records the send after the mail server
+     * accepts, so for a second or two after a successful send this is simply not known yet —
+     * and asserting "hasn't been sent" there is how a CSR was led into sending a duplicate.
+     */
+    if (justSent) return 'Sending now — this will update once the mail server accepts it.';
     return "The work order hasn't been sent yet.";
   })();
 
@@ -128,6 +144,9 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, defaultEmail, onSen
        * accepts it, and a failure is written to the audit log, so View Logs is where the truth
        * ends up either way.
        */
+      // Remembered so this modal stops asserting "not sent" while the send is in flight, and so
+       // the send button cannot be pressed a second time for the same work order.
+      setJustSent(true);
       toast.success(`Sending work order to ${recipient}`);
       onSendComplete();
       onClose();
@@ -180,6 +199,7 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, defaultEmail, onSen
     } finally {
       setDownloading(false);
     }
+    setJustSent(false);
   };
 
   const inFlight = sending || faxMarking || downloading;
@@ -234,11 +254,18 @@ export function SendWorkOrderModal({ isOpen, onClose, claim, defaultEmail, onSen
               variant="primary"
               size="sm"
               isLoading={sending}
-              disabled={inFlight || blocked}
-              title={blocked ? 'Complete the required items on the claim first' : undefined}
+              // `justSent` as well as `inFlight`: the request now returns BEFORE the mail server
+              // does, so without this the button goes live again a moment after a successful send
+              // and a second click mails the shop a duplicate work order.
+              disabled={inFlight || blocked || justSent}
+              title={
+                blocked   ? 'Complete the required items on the claim first'
+                : justSent ? 'Already sent — reopen the claim to send again'
+                : undefined
+              }
               onClick={() => void handleSend()}
             >
-              Send work order
+              {justSent ? 'Sent' : 'Send work order'}
             </Button>
           </div>
         </section>
