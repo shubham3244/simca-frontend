@@ -36,6 +36,18 @@ export default defineConfig(({ mode }) => {
       environment: 'jsdom',
       setupFiles: './src/test-setup.ts',
       css: false,
+      /**
+       * Unit tests only. Without this, vitest collects e2e/*.spec.ts and every Playwright
+       * file fails at import with "Playwright Test did not expect test() to be called
+       * here" — four red files in a suite whose 270 actual tests all pass.
+       *
+       * That is worse than a cosmetic annoyance: a permanently red `npm test` teaches
+       * everyone to ignore the result, which is exactly when a real failure hides in it.
+       * Playwright has its own runner and its own config; the two suites should not see
+       * each other's files.
+       */
+      include: ['src/**/*.{test,spec}.{ts,tsx}'],
+      exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
     },
   };
 });
