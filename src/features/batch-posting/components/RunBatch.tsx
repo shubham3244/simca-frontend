@@ -310,8 +310,17 @@ function PoolPanel({ pool }: { pool: PendingPoolView }) {
                 how long things have queued, not how often they were refused — and the chip
                 only appears to mark a document that has additionally been HELD 3+ times.
               */}
-              <span className="ml-auto shrink-0 text-[11px] tabular-nums whitespace-nowrap text-bp-muted">
-                {e.runCount >= 3 ? <AgeChip count={e.runCount} /> : `${e.agedDays} d`}
+              {/*
+                Days waiting is ALWAYS shown and the chip is an ADDITIONAL marker at 3+ —
+                not either/or. The design source read `runCount >= 3 ? chip : days`, which
+                drops the primary figure on precisely the rows that have waited longest; the
+                mock and the audit rule both show the two together ("held 4×  9 d"). The
+                pool is about queue TIME, so the days must never be the thing that
+                disappears.
+              */}
+              <span className="ml-auto flex shrink-0 items-center gap-2 text-[11px] tabular-nums whitespace-nowrap text-bp-muted">
+                <AgeChip count={e.runCount >= 3 ? e.runCount : 0} />
+                <span>{e.agedDays} d</span>
               </span>
             </div>
           ))}

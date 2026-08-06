@@ -470,8 +470,19 @@ export function BatchHistory({
             // below branch on STATUS, and `?? []` keeps an unguarded read from throwing above
             // every branch and taking the whole row with it.
             const files: BatchFileSummary[] = row.files ?? [];
-            const noFiles =
-              aborted || row.status === 'FAILED' || row.itemCount === 0 || files.length === 0;
+            // Two DIFFERENT facts, and the earlier version collapsed them: it tested
+            // `files.length === 0` first, so every voided batch read "No files" — losing
+            // exactly the distinction the comment below it describes.
+            //
+            //   never written  an abort voids BEFORE persistFiles runs, so there is
+            //                  genuinely nothing, and a failed run that threw early is the
+            //                  same
+            //   nullified      a voided batch's files WERE written and are no longer a
+            //                  deliverable; the server now refuses to serve them, because
+            //                  the documents went back to the pool and the next run
+            //                  exports them
+            const neverWritten = aborted || (row.status === 'FAILED' && files.length === 0);
+            const nullified    = !neverWritten && (voided || row.status === 'FAILED' || files.length === 0);
             const stale = !row.uploadedTo365 && daysSince(row.startedAt) >= agedUploadDays;
             const duration = durationLabel(row);
 
@@ -555,9 +566,9 @@ export function BatchHistory({
                       share a dash — one says nothing was written, the other says something
                       was and importing it now would post the same money twice. */}
                   <td className={cn(cell, 'pr-[14px]')}>
-                    {noFiles ? (
+                    {neverWritten ? (
                       <span className="text-[12px] text-bp-muted italic">No files</span>
-                    ) : voided ? (
+                    ) : nullified ? (
                       <span className="text-[12px] text-bp-muted italic">Files no longer valid</span>
                     ) : (
                       <span className="flex flex-col gap-[3px] text-[12px] text-bp-ink-2">

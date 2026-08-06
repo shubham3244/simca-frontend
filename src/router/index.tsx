@@ -188,9 +188,23 @@ const lazyEl = (Component: React.ComponentType) => (
   </Suspense>
 );
 
+const BatchPostingGalleryPage = lazy(() =>
+  import('../features/batch-posting/dev/BatchPostingGalleryPage').then((m) => ({
+    default: m.BatchPostingGalleryPage,
+  })),
+);
+
 export const router = createBrowserRouter([
   // Default → Call Center login
   { path: '/', element: <Navigate to="/call-center/login" replace /> },
+
+  // Dev-only states gallery for the batch-posting screens. Unauthenticated and
+  // fixture-driven on purpose: those six surfaces were ported pixel-for-pixel from
+  // HTML mocks, and tsc proves only that they compile. Spread into the array so it
+  // does not exist at all in a production build.
+  ...(import.meta.env.DEV
+    ? [{ path: '/dev/batch-posting', element: lazyEl(BatchPostingGalleryPage) }]
+    : []),
 
   // Public per-portal login + forgot-password (anon-only — a signed-in user
   // has no reason to start a reset from the login screen).
