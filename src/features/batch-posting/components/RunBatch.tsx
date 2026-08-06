@@ -392,7 +392,7 @@ export function RunBatch({
             />
             <div className="flex-1">
               <div className="text-[15px] font-bold text-bp-ink">
-                Building batch — {preview?.willExport ?? 0} documents
+                Building batch — {plural(preview?.willExport ?? 0, 'document', 'documents')}
               </div>
               <div className="mt-[3px] text-[12.5px] text-bp-muted">
                 Emitting AP and AR rows. This takes a few seconds; leaving the page won’t stop it.
@@ -433,7 +433,7 @@ export function RunBatch({
             </Banner>
             <div className={runRow}>
               <button type="button" className={bpBtnPrimary} disabled aria-describedby="runNote4">
-                <IcPlay /> Run batch — {preview?.willExport ?? 0} documents
+                <IcPlay /> Run batch — {plural(preview?.willExport ?? 0, 'document', 'documents')}
               </button>
               {/*
                 "Check now", not "Refresh". Refresh re-reads THIS screen's own preview;
@@ -482,7 +482,7 @@ export function RunBatch({
       // wonder what they missed. When nothing was held back, say so plainly.
       const counts = r.heldCount > 0
         ? `${r.emitted} of ${r.considered} documents emitted`
-        : `all ${r.emitted} documents emitted`;
+        : `all ${plural(r.emitted, 'document', 'documents')} emitted`;
       sub = `${r.durationLabel} · ${r.trigger} · ${counts}${r.uploaded ? '' : ' · not yet uploaded'}`;
     }
 
@@ -498,7 +498,7 @@ export function RunBatch({
                   className={cn(pillBase, PILL[label] ?? PILL.VOIDED)}
                   title={
                     r.status === 'PARTIAL' && r.heldCount > 0
-                      ? `The run finished; ${r.heldCount} documents were held back and will go out in a later run.`
+                      ? `The run finished; ${plural(r.heldCount, 'document', 'documents')} ${r.heldCount === 1 ? 'was' : 'were'} held back and will go out in a later run.`
                       : undefined
                   }
                 >
@@ -559,13 +559,13 @@ export function RunBatch({
               <Banner tone={r.status === 'COMPLETED' ? 'ok' : 'info'}>
                 {r.status === 'COMPLETED' ? (
                   <>
-                    <b>All {r.emitted} documents emitted across {plural(files.length, 'file', 'files')}.</b>{' '}
+                    <b>All {plural(r.emitted, 'document', 'documents')} emitted across {plural(files.length, 'file', 'files')}.</b>{' '}
                     Nothing was held back. Anything audited from {time(r.startedAt)} onward is
                     already waiting for the next run.
                   </>
                 ) : (
                   <>
-                    <b>{r.emitted} documents emitted across {plural(files.length, 'file', 'files')}.</b>{' '}
+                    <b>{plural(r.emitted, 'document', 'documents')} emitted across {plural(files.length, 'file', 'files')}.</b>{' '}
                     The {r.heldCount} held-back documents returned to the pool and will be retried
                     in the next run — nothing was lost.{' '}
                     <button type="button" className={linkish} onClick={() => onOpenQueue?.('#excluded')}>
@@ -697,7 +697,7 @@ export function RunBatch({
                         {f.name}
                       </div>
                       <div className="mt-[5px] flex items-center gap-[7px] text-[11.5px] text-bp-muted">
-                        {f.rows.toLocaleString('en-US')} rows
+                        {f.rows.toLocaleString('en-US')} {f.rows === 1 ? 'row' : 'rows'}
                         <span className={dot} />
                         control total{' '}
                         <span
@@ -772,7 +772,10 @@ export function RunBatch({
       <div className={bpCardPad}>
         <p className={sentence}>
           <span className={seg}>
-            <span className={sentenceN}>{preview.readyCount}</span> claims ready
+            {/* The number keeps its own styling, so the noun is pluralised beside it rather
+                than through plural(), which would swallow the span. */}
+            <span className={sentenceN}>{preview.readyCount}</span>{' '}
+            claim{preview.readyCount === 1 ? '' : 's'} ready
           </span>
           {/*
             The preview is capped and the run is not, so when the pool is bigger than the cap the
@@ -846,7 +849,7 @@ export function RunBatch({
             <div className={heldHead}>
               <IcWarn className="text-bp-warn" /> Held back by cause
               <span className="ml-auto text-[12px] font-semibold">
-                {preview.heldCount} documents · {plural(preview.causes.length, 'cause', 'causes')}
+                {plural(preview.heldCount, 'document', 'documents')} · {plural(preview.causes.length, 'cause', 'causes')}
               </span>
             </div>
             {preview.causes.map((c) => (
@@ -877,7 +880,7 @@ export function RunBatch({
             aria-describedby="runNote"
             onClick={onRun}
           >
-            <IcPlay /> Run batch — {preview.willExport} documents
+            <IcPlay /> Run batch — {plural(preview.willExport, 'document', 'documents')}
           </button>
           <span className={runNote} id="runNote">
             {preview.willExport === 0

@@ -215,6 +215,47 @@ const REGIONS = {
  * dev would otherwise hit Vite's SPA fallback and come back as a cheerful 200 of
  * index.html rather than failing.
  */
+/**
+ * The SAME payloads at n = 1.
+ *
+ * Every fixture above uses 183 / 176 / 62, so every plural noun and verb on these screens was
+ * only ever rendered in its plural form. That hid a whole class of copy bug — a real
+ * single-claim batch showed "1 claims ready", "Run batch — 1 documents", "all 1 documents
+ * emitted" and "1 insurer need a BC365 customer number", all found by driving one claim through
+ * the UI by hand.
+ *
+ * It is the same fixture blindness that hid the repair-worklist bug (every fixture set
+ * excludedRunCount to 2 or 3, so the pre-first-run state was unreachable). One is cosmetic and
+ * one was a dead end with a false success message, but the cause is identical: a suite that only
+ * ever describes the steady state cannot see the first-time state.
+ */
+const ONE_PREVIEW = {
+  ...PREVIEW,
+  considered: 1, included: 1, excluded: 0,
+  digest: [],
+  files: [{ ...FILES[0], rowCount: 1, controlTotal: -1120 }],
+};
+const ONE_PENDING = { total: 1, items: [PENDING.items[0]] };
+const ONE_INSURER = {
+  ...INSURERS,
+  insurers: [{ ...INSURERS.insurers[0], claimsHeld: 1, maxRunCount: 1 }],
+  insurerCount: 1, claimsHeldTotal: 1, heldWithoutInsurer: 0, unlinkedClaims: [],
+};
+
+async function mockOne(page: Page) {
+  await page.route('**/api/v1/**', async (route: Route) => {
+    const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    if (path === '/auth/me') return json(ADMIN);
+    if (path === '/batch-posting/preview') return json(wrap(ONE_PREVIEW));
+    if (path === '/batch-posting/pending') return json(wrap(ONE_PENDING));
+    if (path === '/batch-posting/insurers-missing-accounts') return json(wrap(ONE_INSURER));
+    if (path === '/shops/regions') return json(wrap(REGIONS));
+    return json(wrap({}));
+  });
+}
+
 async function mockApi(page: Page) {
   const unexpected: string[] = [];
 
@@ -397,5 +438,31 @@ test.describe('batch posting — real routes, real pages, intercepted network', 
     await page.goto('/call-center/batch-posting/history/b-1');
     // The fixture says 45. Any "30 minutes" here is a reintroduced hardcode.
     await expect(page.getByText(/30 minutes/)).toHaveCount(0);
+  });
+});
+
+test.describe('singular copy at n = 1 — the case every other fixture hides', () => {
+  test('the run screen says "1 claim" and "1 document", not "1 claims" / "1 documents"', async ({ page }) => {
+    await mockOne(page);
+    await page.goto('/call-center/batch-posting');
+
+    // Exact, because getByText is a case-insensitive SUBSTRING match and "1 claim" is a
+    // substring of "1 claims" — without exact these assertions would pass on the bug.
+    await expect(page.getByText('claim ready', { exact: false })).toBeVisible();
+    await expect(page.getByText('1 claims ready')).toHaveCount(0);
+
+    await expect(page.getByRole('button', { name: 'Run batch — 1 document', exact: true }))
+      .toBeVisible();
+    await expect(page.getByRole('button', { name: /1 documents/ })).toHaveCount(0);
+  });
+
+  test('the insurer worklist says "1 insurer needs", not "1 insurer need"', async ({ page }) => {
+    await mockOne(page);
+    await page.goto('/call-center/batch-posting/insurers');
+
+    await expect(page.getByText(/1 insurer needs a BC365 customer number/)).toBeVisible();
+    await expect(page.getByText(/1 insurers? need a BC365/)).toHaveCount(0);
+    // And the claim count beside it agrees in number.
+    await expect(page.getByText(/1 claim is held behind these/)).toBeVisible();
   });
 });

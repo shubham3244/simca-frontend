@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { cn } from '../../../utils/cn';
+import { plural } from '../format';
 import type { InsurerRepairRow, ShopRepairRow } from '../types';
 import {
   AgeChip,
@@ -181,10 +182,12 @@ export function InsurerWorklist({
               Insurers missing BC365 accounts
             </div>
             <h3 className={bpCardTitle}>
-              {insurers.length} insurer{insurers.length === 1 ? '' : 's'} need a BC365 customer number
+              {/* The noun was pluralised and the VERB was not — "1 insurer need a number". */}
+              {insurers.length} insurer{insurers.length === 1 ? '' : 's'}{' '}
+              {insurers.length === 1 ? 'needs' : 'need'} a BC365 customer number
             </h3>
             <p className={bpCardSub}>
-              {totalHeld} claims are held behind these. Ordered by <b>longest held first</b> — a
+              {plural(totalHeld, 'claim', 'claims')} {totalHeld === 1 ? 'is' : 'are'} held behind these. Ordered by <b>longest held first</b> — a
               few claims stuck for six runs matter more than many held once. Adding a number
               releases that insurer’s claims into the next run automatically.
             </p>
@@ -311,7 +314,7 @@ export function InsurerEditor({
             <Banner tone="ok">
               <span>
                 {/* Name the consequence, never a generic "Saved". */}
-                <b>Saved — {insurer.claimsHeld} claims released.</b> They’ll be included in the
+                <b>Saved — {plural(insurer.claimsHeld, 'claim', 'claims')} released.</b> They’ll be included in the
                 next batch run.{' '}
                 <button type="button" className={linkish} onClick={onPreview}>Preview next batch →</button>
               </span>
@@ -319,8 +322,8 @@ export function InsurerEditor({
           ) : (
             <Banner tone="warn">
               <span>
-                <b>{insurer.claimsHeld} claims are held waiting on this number.</b> They’ve been
-                held back on each of the last {insurer.maxRunCount} runs. Saving a customer number
+                <b>{plural(insurer.claimsHeld, 'claim', 'claims')} {insurer.claimsHeld === 1 ? 'is' : 'are'} held waiting on this number.</b> They’ve been
+                held back on each of the last {plural(insurer.maxRunCount, 'run', 'runs')}. Saving a customer number
                 releases them into the next batch — no manual re-queue needed.
               </span>
             </Banner>
@@ -357,7 +360,7 @@ export function InsurerEditor({
                 <div className={bpHintOk}><IcCheck s={12} w={2.6} /> Stored as text — leading zeros preserved</div>
               ) : (
                 <div className={bpHintWarn}>
-                  Required — {insurer.claimsHeld} claims are held on this. Used for both CA and US
+                  Required — {plural(insurer.claimsHeld, 'claim', 'claims')} {insurer.claimsHeld === 1 ? 'is' : 'are'} held on this. Used for both CA and US
                   unless overridden.
                 </div>
               )}
@@ -480,7 +483,7 @@ export function ShopWorklist({
             </div>
             <h3 className={bpCardTitle}>
               {shops.length} shop{shops.length === 1 ? '' : 's'} {shops.length === 1 ? 'is' : 'are'}{' '}
-              holding {totalHeld} claims
+              holding {plural(totalHeld, 'claim', 'claims')}
             </h3>
             <p className={bpCardSub}>
               Grouped by cause — one fix can release many claims. Ordered by{' '}
@@ -499,7 +502,7 @@ export function ShopWorklist({
         <div className={bpGroup}>
           <IcWarn className="text-bp-warn" /> No region — country or province is blank
           <span className={bpGroupCode}>NO_REGION</span>
-          <span className={bpGroupCount}>{shops.length} shops · {totalHeld} claims</span>
+          <span className={bpGroupCount}>{plural(shops.length, 'shop', 'shops')} · {plural(totalHeld, 'claim', 'claims')}</span>
         </div>
 
         <div className={cn(bpWlHead, shopGrid)}>
@@ -632,8 +635,8 @@ export function ShopEditor({
           ) : (
             <Banner tone="warn">
               <span>
-                <b>{shop.claimsHeld} claims are held because this shop has no region.</b> Held on
-                each of the last {shop.maxRunCount} runs. Country and province resolve the region
+                <b>{plural(shop.claimsHeld, 'claim', 'claims')} {shop.claimsHeld === 1 ? 'is' : 'are'} held because this shop has no region.</b> Held on
+                each of the last {plural(shop.maxRunCount, 'run', 'runs')}. Country and province resolve the region
                 code and decide tax treatment — without them nothing from this shop can be
                 exported.
               </span>
@@ -667,7 +670,7 @@ export function ShopEditor({
                 {countries.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
               {!country && (
-                <div className={bpHintWarn}>Required — {shop.claimsHeld} claims held on this.</div>
+                <div className={bpHintWarn}>Required — {plural(shop.claimsHeld, 'claim', 'claims')} held on this.</div>
               )}
             </div>
 

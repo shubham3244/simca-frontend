@@ -321,7 +321,7 @@ function DocRow({ doc }: { doc: SideDoc }) {
             <div className="mt-[9px] flex items-start gap-1.5 text-[11.5px] text-bp-muted">
               <IcInfo s={13} className="mt-px shrink-0" />
               <span>
-                {repeated[1]} of these {doc.lines.length} lines post to{' '}
+                {repeated[1]} of these {plural(doc.lines.length, 'line', 'lines')} post to{' '}
                 <b className="text-bp-ink-2">{repeated[0]}</b>. That is normal and must stay as
                 separate rows — one row per part, never rolled up per account.
               </span>
@@ -403,7 +403,7 @@ function MarkUploadedDialog({
           <IcArchive s={14} className="shrink-0 text-bp-muted-2" />
           <span>
             Batch <b className="text-bp-ink">{fmtDateTime(batch.startedAt)}</b> ·{' '}
-            {batch.itemCount} of {batch.consideredCount} documents · {files.length} files
+            {batch.itemCount} of {plural(batch.consideredCount, 'document', 'documents')} · {plural(files.length, 'file', 'files')}
           </span>
         </div>
 
@@ -587,15 +587,15 @@ export function BatchDetail({
 
   // Conditional on purpose: "N of N" invites someone to check the arithmetic.
   const countPhrase = held === 0
-    ? `all ${batch.itemCount} documents emitted`
+    ? `all ${plural(batch.itemCount, 'document', 'documents')} emitted`
     : `${batch.itemCount} of ${batch.consideredCount} documents emitted`;
   const triggerLabel = batch.trigger === 'MANUAL' ? 'Manual run' : batch.trigger;
 
   let sub: string;
   if (aborted) {
-    sub = `${secs === null ? 'Stopped' : `Stopped after ${secs}s`} · ${triggerLabel} · ${batch.consideredCount} documents considered · none emitted`;
+    sub = `${secs === null ? 'Stopped' : `Stopped after ${secs}s`} · ${triggerLabel} · ${plural(batch.consideredCount, 'document', 'documents')} considered · none emitted`;
   } else if (failed) {
-    sub = `${secs === null ? 'Stopped' : `Stopped after ${secs}s`} · ${triggerLabel} · ${batch.consideredCount} documents considered · run did not complete`;
+    sub = `${secs === null ? 'Stopped' : `Stopped after ${secs}s`} · ${triggerLabel} · ${plural(batch.consideredCount, 'document', 'documents')} considered · run did not complete`;
   } else if (voided) {
     sub = `${secs === null ? '' : `Took ${secs}s · `}${triggerLabel} · ${countPhrase}${batch.finishedAt ? ` · voided ${fmtDateTime(batch.finishedAt)}` : ''}`;
   } else {
@@ -630,7 +630,7 @@ export function BatchDetail({
                 className={cn(pill, PILL[statusLabel] ?? PILL.VOIDED)}
                 title={
                   batch.status === 'PARTIAL' && held > 0
-                    ? `The run finished; ${held} documents were held back and will go out in a later run.`
+                    ? `The run finished; ${plural(held, 'document', 'documents')} ${held === 1 ? 'was' : 'were'} held back and will go out in a later run.`
                     : undefined
                 }
               >
@@ -799,13 +799,13 @@ export function BatchDetail({
             <Banner tone="locked">
               <span>
                 <b>This batch is in BC365 and is now read-only.</b> The{' '}
-                <b>{batch.itemCount} documents it exported</b> can’t be re-exported and the batch
+                <b>{plural(batch.itemCount, 'document', 'documents')} it exported</b> can’t be re-exported and the batch
                 can’t be voided. If something is wrong, the correction is a credit memo in BC365 —
                 SIMCA can’t un-post it.
                 {/* Two different sets, and conflating them would say the held-back
                     documents are locked too when they are back in the pool. */}
                 {held > 0 && (
-                  <> The <b>{held} documents held back</b> are unaffected — they returned to the
+                  <> The <b>{plural(held, 'document', 'documents')} held back</b> {held === 1 ? 'is' : 'are'} unaffected — they returned to the
                   pool and will go out in a later run.</>
                 )}{' '}
                 Everything below stays available for reconciliation.
@@ -836,7 +836,7 @@ export function BatchDetail({
                       {f.name}
                     </div>
                     <div className="mt-[5px] flex flex-wrap items-center gap-[7px] text-[11.5px] text-bp-muted">
-                      {f.rowCount.toLocaleString('en-US')} rows
+                      {f.rowCount.toLocaleString('en-US')} {f.rowCount === 1 ? 'row' : 'rows'}
                       <span className={sdot} />
                       control total{' '}
                       <span className={cn('font-bold tabular-nums', parseAmount(f.controlTotal) < 0 ? 'text-bp-danger' : 'text-bp-ink-2')}>
@@ -962,7 +962,7 @@ export function BatchDetail({
               <span>
                 Page <b className="text-bp-ink-2">{safePage}</b> of {pageCount} · {PAGE_SIZE} per
                 page · file order, so the table reconciles line-by-line against the CSV
-                {file ? ` · ${file.rowCount.toLocaleString('en-US')} rows in this file` : ''}
+                {file ? ` · ${file.rowCount.toLocaleString('en-US')} ${file.rowCount === 1 ? 'row' : 'rows'} in this file` : ''}
               </span>
               <span className="ml-auto flex items-center gap-2">
                 <button

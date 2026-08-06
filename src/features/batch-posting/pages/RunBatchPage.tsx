@@ -71,7 +71,7 @@ function toPreview(s: RunSummary, previewedAt: string, lastRunAt: string | null)
     // Only worth saying when it is a real restriction. "Canada only" tells the operator
     // why there are two files rather than four.
     fileScope: s.files.length > 0
-      ? `${[...new Set(s.files.map((f) => f.fileType.slice(0, 2)))].join(' + ')} only — ${s.files.length} files`
+      ? `${[...new Set(s.files.map((f) => f.fileType.slice(0, 2)))].join(' + ')} only — ${s.files.length === 1 ? '1 file' : `${s.files.length} files`}`
       : undefined,
     causes: toCauses(s.digest),
   };

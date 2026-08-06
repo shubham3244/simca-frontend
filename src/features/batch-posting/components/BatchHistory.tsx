@@ -544,7 +544,7 @@ export function BatchHistory({
                       className={cn(pill, st.tone)}
                       title={
                         row.status === 'PARTIAL' && held > 0
-                          ? `The run finished; ${held} documents were held back and will go out in a later run.`
+                          ? `The run finished; ${plural(held, 'document', 'documents')} ${held === 1 ? 'was' : 'were'} held back and will go out in a later run.`
                           : undefined
                       }
                     >
@@ -578,7 +578,7 @@ export function BatchHistory({
                               {f.fileType}
                             </span>
                             <span className="tabular-nums whitespace-nowrap text-bp-muted">
-                              {f.rowCount.toLocaleString('en-US')} rows
+                              {f.rowCount.toLocaleString('en-US')} {f.rowCount === 1 ? 'row' : 'rows'}
                             </span>
                             {/* AP is negative and AR positive; equal row counts across the
                                 two are normal, so nothing here asserts a relationship. */}

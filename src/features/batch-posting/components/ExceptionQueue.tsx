@@ -418,7 +418,7 @@ export function ExceptionQueue({
         <div className={cn(bpCardPad, 'pb-0')}>
           {/* The title already made the statement; the banner carries only the number. */}
           <Banner tone="ok">
-            <b>All {willExport} documents will export.</b>{' '}
+            <b>All {plural(willExport, 'document', 'documents')} will export.</b>{' '}
             <button type="button" className={linkish} onClick={onPreview}>
               Preview next batch →
             </button>
@@ -436,7 +436,7 @@ export function ExceptionQueue({
                 alarming about nothing. */}
             {dominant.maxRunCount >= 3 && (
               <>
-                {' '}This has held on each of the last <b>{dominant.maxRunCount} runs</b> — nothing is
+                {' '}This has held on each of the last <b>{plural(dominant.maxRunCount, 'run', 'runs')}</b> — nothing is
                 broken, but nothing will export until it’s fixed.
               </>
             )}
