@@ -1265,9 +1265,29 @@ export function NewClaimPage() {
               void claimsApi.findOne(savedClaim.controlNo)
                 .then((fresh) => {
                   setSavedClaim(fresh);
-                  if (!fresh.workOrder?.sentByEmail && attempts < 10) {
-                    window.setTimeout(poll, 1000);
+                  if (fresh.workOrder?.sentByEmail) {
+                    /*
+                     * CONFIRM it. The modal's toast says "Sending", which is all a 200 can honestly
+                     * claim now that the request returns before the mail server answers — but on its
+                     * own that left the CSR with no confirmation at all. The old synchronous flow gave
+                     * her a definite "sent" or a definite error; making the send async removed that
+                     * and this is what puts it back, at the point we actually know.
+                     */
+                    toast.success(
+                      `Work order sent to ${fresh.workOrder.sentToEmail ?? 'the shop'}`,
+                    );
+                    return;
                   }
+                  if (attempts < 10) { window.setTimeout(poll, 1000); return; }
+                  /*
+                   * Gave up without ever seeing the flag. Either the send is unusually slow or it
+                   * failed — and the failure arrives after the response, so it CANNOT be thrown at
+                   * her. Saying nothing here would be the silent failure this whole design is
+                   * supposed to avoid, so point her at where the answer actually is.
+                   */
+                  toast.warning(
+                    'Still sending — no confirmation yet. Check View Logs on this claim for the outcome.',
+                  );
                 })
                 .catch(() => {
                   // Non-fatal — the modal's toast already covered the request itself.
