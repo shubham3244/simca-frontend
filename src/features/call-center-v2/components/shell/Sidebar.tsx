@@ -92,6 +92,21 @@ const adminItems: SidebarItem[] = [
     ),
   },
   {
+    // Finance surface. Flat rather than a "Finance" parent with children: the sidebar has
+    // no disclosure capability today, this shell is shared by two layouts, and where
+    // finance sits is still an open product question — building the grouping now would be
+    // speculative structure in a shared component. `end` is false so the nested
+    // exceptions / history / repair routes keep the parent highlighted.
+    to: '/call-center/batch-posting',
+    label: 'Batch Posting',
+    icon: (
+      <svg {...ICON_PROPS}>
+        <path d="M3 5h13l5 5v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+        <path d="M8 9h5M8 13h8M8 17h6" />
+      </svg>
+    ),
+  },
+  {
     to: '/call-center/admin/groups',
     label: 'Shop Groups',
     icon: (

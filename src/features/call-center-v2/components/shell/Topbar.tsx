@@ -35,6 +35,15 @@ export function breadcrumbFromPath(pathname: string): string {
   if (stripped === 'settings') return 'Settings';
   if (stripped === 'batched-invoices') return 'Batched Invoices';
   if (stripped.startsWith('batched-invoices/')) return 'Batch Detail';
+  // Batch posting (ADMIN-only). Explicit cases because the fallback title-caser would
+  // render "Batch Posting / History / <uuid dropped>" for a batch, losing which screen it
+  // is, and because these are finance's own words for these surfaces.
+  if (stripped === 'batch-posting') return 'Batch Posting / Run a Batch';
+  if (stripped === 'batch-posting/exceptions') return 'Batch Posting / Exception Queue';
+  if (stripped === 'batch-posting/history') return 'Batch Posting / History';
+  if (stripped.startsWith('batch-posting/history/')) return 'Batch Posting / Batch';
+  if (stripped === 'batch-posting/insurers') return 'Batch Posting / Insurer Accounts';
+  if (stripped === 'batch-posting/shops') return 'Batch Posting / Shop Accounts';
   // Admin (ADMIN-only) pages — label the id routes as New / Edit rather than
   // letting the raw UUID fall through to the title-caser.
   if (stripped === 'admin/pricing-rules') return 'Admin / Price Rules';

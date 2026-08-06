@@ -188,6 +188,28 @@ const lazyEl = (Component: React.ComponentType) => (
   </Suspense>
 );
 
+// Batch posting — the BC365 AP/AR journal export. ADMIN-only; see the guard below.
+const RunBatchPage = lazy(() =>
+  import('../features/batch-posting/pages/RunBatchPage').then((m) => ({ default: m.RunBatchPage })),
+);
+const BatchExceptionQueuePage = lazy(() =>
+  import('../features/batch-posting/pages/ExceptionQueuePage').then((m) => ({ default: m.ExceptionQueuePage })),
+);
+const BatchPostingHistoryPage = lazy(() =>
+  import('../features/batch-posting/pages/BatchHistoryPage').then((m) => ({ default: m.BatchHistoryPage })),
+);
+// NOT BatchDetailPage — that name is already taken by the INVOICE-batching drill-down at
+// /batched-invoices/:batchNo. Two different domains share the word "batch".
+const BatchPostingDetailPage = lazy(() =>
+  import('../features/batch-posting/pages/BatchPostingDetailPage').then((m) => ({ default: m.BatchPostingDetailPage })),
+);
+const InsurerRepairPage = lazy(() =>
+  import('../features/batch-posting/pages/InsurerRepairPage').then((m) => ({ default: m.InsurerRepairPage })),
+);
+const ShopRepairPage = lazy(() =>
+  import('../features/batch-posting/pages/ShopRepairPage').then((m) => ({ default: m.ShopRepairPage })),
+);
+
 const BatchPostingGalleryPage = lazy(() =>
   import('../features/batch-posting/dev/BatchPostingGalleryPage').then((m) => ({
     default: m.BatchPostingGalleryPage,
@@ -330,6 +352,18 @@ export const router = createBrowserRouter([
                 children: [
                   { path: 'batched-invoices', element: lazyEl(BatchedInvoicesPage) },
                   { path: 'batched-invoices/:batchNo', element: lazyEl(BatchDetailPage) },
+                  // Batch posting — the BC365 AP/AR journal export. Inside this ADMIN
+                  // guard because the whole slice is @Roles('ADMIN') server-side, and that
+                  // gate is load-bearing rather than cosmetic: Shop, Insurer, Batch and
+                  // PostingEntry are all in UNSCOPED_MODELS, so the tenant extension does
+                  // not scope them and a shop-scoped caller would otherwise reach every
+                  // shop in the network.
+                  { path: 'batch-posting', element: lazyEl(RunBatchPage) },
+                  { path: 'batch-posting/exceptions', element: lazyEl(BatchExceptionQueuePage) },
+                  { path: 'batch-posting/history', element: lazyEl(BatchPostingHistoryPage) },
+                  { path: 'batch-posting/history/:batchId', element: lazyEl(BatchPostingDetailPage) },
+                  { path: 'batch-posting/insurers', element: lazyEl(InsurerRepairPage) },
+                  { path: 'batch-posting/shops', element: lazyEl(ShopRepairPage) },
                   // Price-rule admin — the /pricing-rules + /groups endpoints are
                   // ADMIN-gated, so this whole tree sits inside the ADMIN guard.
                   { path: 'admin/pricing-rules', element: lazyEl(PricingRulesListPage) },
