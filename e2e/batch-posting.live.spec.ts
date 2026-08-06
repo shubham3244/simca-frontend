@@ -204,25 +204,45 @@ test.describe('batch posting — live', () => {
     await expect(page.getByText(/^Batch · /).first()).toBeVisible({ timeout: 20_000 });
   });
 
-  test('a document expands and its G/L lines SUM to the document total', async ({ page }) => {
+  test('a document expands and its G/L lines really do SUM to the stated total', async ({ page }) => {
+    /*
+     * This test used to claim it compared the row total to the panel total and did neither: it
+     * asserted a label was visible, then scraped every `.tabular-nums` on the page — which also
+     * matches the line-count column — and only checked that SOME cell contained a digit and none
+     * said NaN. Any wrong-but-numeric total passed, including a dropped tax line or a flipped
+     * sign, and `format.parseAmount` makes NaN structurally impossible anyway, so half the
+     * assertion could never fail.
+     *
+     * Now it adds the lines up. `data-testid` hooks rather than text or utility classes, so the
+     * selection is exactly the amounts and exactly the total.
+     */
     await page.goto(`${RUN}/history`);
     await page.locator('tbody tr[role="button"]').first().click();
-    await expect(page.getByText('Document total').or(page.getByText('DOCUMENT TOTAL')).first())
-      .toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('G/L lines total').first()).toBeVisible({ timeout: 20_000 });
 
-    // Expand the first document.
     const twist = page.getByRole('button', { name: /Show G\/L lines/ }).first();
     await expect(twist).toBeVisible();
     await twist.click();
 
-    // The panel proves its own arithmetic. Read the row total and the panel total and require
-    // them to match — a `+` on string amounts would have concatenated and shown NaN.
-    const panelTotal = page.getByText(/^Document total — \d+ lines?$/).first();
-    await expect(panelTotal).toBeVisible();
+    const totalCell = page.getByTestId('gl-total').first();
+    await expect(totalCell).toBeVisible();
 
-    const amounts = await page.locator('.tabular-nums').allTextContents();
-    expect(amounts.some((a) => /\d/.test(a)), 'no numeric amounts rendered').toBeTruthy();
-    expect(amounts.some((a) => /NaN/i.test(a)), 'an amount rendered as NaN').toBeFalsy();
+    // U+2212 MINUS is deliberate in the formatter, so normalise it before parsing.
+    const num = (t: string) => Number(t.replace(/−/g, '-').replace(/,/g, '').trim());
+
+    const lineTexts = await page.getByTestId('gl-line-amount').allTextContents();
+    expect(lineTexts.length, 'no G/L line amounts were rendered').toBeGreaterThan(0);
+
+    const lines = lineTexts.map(num);
+    expect(lines.every((n) => Number.isFinite(n)), `unparseable amount in ${lineTexts.join(', ')}`)
+      .toBeTruthy();
+
+    const stated = num(await totalCell.innerText());
+    const summed = Math.round(lines.reduce((s, n) => s + n, 0) * 100) / 100;
+    // The whole point of the expander: an operator opens it to avoid adding ten numbers by hand,
+    // so the figure it shows has to be those ten numbers.
+    expect(summed, `lines ${lineTexts.join(' + ')} do not add to the stated ${stated}`)
+      .toBeCloseTo(stated, 2);
   });
 
   test('downloading a file works AND the backend survives it', async ({ page }) => {

@@ -298,7 +298,11 @@ function DocRow({ doc }: { doc: SideDoc }) {
               */}
               <span className="truncate">{l.label ?? l.accountNo}</span>
               <span className={r}>{l.regionCode}</span>
-              <span className={cn(r, amt2)}>{amt(parseAmount(l.amount))}</span>
+              {/* data-testid, not a class or a text pattern: the browser test that proves this
+                  panel adds up has to select exactly these amounts and nothing else. It used to
+                  scrape `.tabular-nums`, which also matches the line-count column, so it could
+                  not actually sum anything — and it silently did not. */}
+              <span data-testid="gl-line-amount" className={cn(r, amt2)}>{amt(parseAmount(l.amount))}</span>
             </div>
           ))}
 
@@ -310,7 +314,7 @@ function DocRow({ doc }: { doc: SideDoc }) {
                 amount, which is the party line — the opposite sign and a different number. */}
             <span>G/L lines total — {plural(doc.lines.length, 'line', 'lines')}</span>
             <span className={r}>{doc.lines[0]?.regionCode}</span>
-            <span className={cn(r, 'tabular-nums font-bold text-bp-ink')}>{amt(doc.total)}</span>
+            <span data-testid="gl-total" className={cn(r, 'tabular-nums font-bold text-bp-ink')}>{amt(doc.total)}</span>
           </div>
 
           {repeated && (
