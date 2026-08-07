@@ -44,13 +44,22 @@ describe('call-center-v2 DashboardPage (dashboard-only preview)', () => {
     expect(screen.getByRole('tablist', { name: 'Time window' })).toBeInTheDocument();
   });
 
-  it('hides the ADMIN-only Batched Invoices quick action for non-admins', () => {
-    renderDashboard('CSR');
-    expect(screen.queryByText('Batched Invoices')).not.toBeInTheDocument();
-  });
-
-  it('shows the Batched Invoices quick action for ADMIN', () => {
-    renderDashboard('ADMIN');
-    expect(screen.getByText('Batched Invoices')).toBeInTheDocument();
+  /*
+   * These two used to assert the Batched Invoices tile was hidden for a CSR and
+   * shown for an ADMIN. The tile is gone for everyone — Akash 2026-08-08: "remove
+   * or hide the Batch Invoice button from the existing dashboard", because
+   * batching now has its own place in the nav (Finance → Batched Invoice) rather
+   * than a shortcut on a page about something else.
+   *
+   * Asserting its ABSENCE for both roles rather than deleting the tests: the
+   * role-gated version is exactly what someone would reintroduce by habit, and
+   * this is what would stop them.
+   */
+  it('offers no Batched Invoices tile — batching lives in the nav now', () => {
+    for (const role of ['CSR', 'ADMIN'] as const) {
+      const { unmount } = renderDashboard(role);
+      expect(screen.queryByText(/Batched Invoices?/)).not.toBeInTheDocument();
+      unmount();
+    }
   });
 });

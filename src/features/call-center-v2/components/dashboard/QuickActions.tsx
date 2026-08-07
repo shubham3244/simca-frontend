@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { useAppSelector } from '../../../../hooks/useAppStore';
 
 interface QuickActionTile {
   to: string;
@@ -24,13 +23,15 @@ const SVG_PROPS = {
 
 interface QuickActionsProps {
   messagesUnread: number;
-  batchedInvoicesReady: number;
+  /**
+   * @deprecated Unused since the Batched Invoices tile was removed. Kept on the
+   * props so the dashboard page and its tests do not have to change in the same
+   * commit as the tile; drop it once the batch screen work settles.
+   */
+  batchedInvoicesReady?: number;
 }
 
-export function QuickActions({
-  messagesUnread,
-  batchedInvoicesReady,
-}: QuickActionsProps) {
+export function QuickActions({ messagesUnread }: QuickActionsProps) {
   const tiles: QuickActionTile[] = [
     {
       to: '/call-center/claims/new',
@@ -70,28 +71,22 @@ export function QuickActions({
         </svg>
       ),
     },
-    {
-      to: '/call-center/batched-invoices',
-      label: 'Batched Invoices',
-      hint: `${batchedInvoicesReady} ready to export`,
-      iconBg: 'bg-cc2-success-soft',
-      iconColor: 'text-cc2-success',
-      icon: (
-        <svg {...SVG_PROPS}>
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-          <line x1="16" y1="13" x2="8" y2="13" />
-          <line x1="16" y1="17" x2="8" y2="17" />
-        </svg>
-      ),
-    },
+    /*
+     * NO "Batched Invoices" TILE.
+     *
+     * Akash 2026-08-08: "remove or hide the Batch Invoice button from the
+     * existing dashboard" — batching gets its own place in the nav rather than a
+     * shortcut on a page about something else. Finance → Batched Invoice in the
+     * sidebar is that place.
+     *
+     * The tile also gave a count of what was ready to export, which is now the
+     * first thing the batch screen itself says ("There are N invoices available
+     * for batch process"). A number on a dashboard that only matters once you are
+     * on the other screen is a reason to visit it, not information.
+     */
   ];
 
-  // Batched Invoices maps to an ADMIN-only route — hide that tile for non-admins.
-  const role = useAppSelector((s) => s.auth.user?.role) ?? null;
-  const visibleTiles = tiles.filter(
-    (t) => t.label !== 'Batched Invoices' || role === 'ADMIN',
-  );
+  const visibleTiles = tiles;
 
   return (
     <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">

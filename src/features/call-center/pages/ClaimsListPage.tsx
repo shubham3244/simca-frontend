@@ -125,7 +125,17 @@ export function ClaimsListPage() {
               }
               onClick={() => navigate('/call-center/batched-invoices')}
             >
-              Batched Invoices
+              {/*
+                KEPT, unlike the dashboard tile. Akash 2026-08-08 asked for the
+                Batch Invoice button to go "from the existing dashboard" — this
+                is Claims Management, and it is the legacy entry point: in the
+                2026-08-06 recording the operator audits a claim, returns to the
+                claims list, and presses BATCHED INVOICE here. Removing it would
+                break the path the finance user actually walks.
+
+                Singular, to match the sidebar and the legacy label.
+              */}
+              Batched Invoice
             </Button>
           )}
           <Button

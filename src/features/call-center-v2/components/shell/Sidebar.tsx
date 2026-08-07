@@ -102,24 +102,27 @@ const adminItems: SidebarItem[] = [
   },
   {
     /**
-     * Finance, grouped.
+     * Finance — ONE surface, not three.
      *
-     * Two DIFFERENT exports live here and both were called "batch", which is the root of
-     * the confusion rather than a naming accident:
+     * This carried a group of three: BC365 Export, Export History, and Carrier
+     * Invoices. Two of those are gone from the nav (Akash 2026-08-08: "remove
+     * unnecessary screens and controls related to invoice generation… redesign
+     * the finance pages to eliminate duplicate and overlapping functionality",
+     * and he does not want the exception queue at all).
      *
-     *   Carrier Invoices  groups invoices for carrier billing (/batched-invoices)
-     *   BC365 Export      the AP/AR journals finance imports into Business Central
+     * They were never two things. The BC365 exporter was built and verified to
+     * the cent against legacy's own AP/AR files — posting-document.builder.spec
+     * reads "real legacy exports (CANADA AP/AR FILE [PROCESSED].xlsx)" — so it IS
+     * what legacy's EXPORT BATCH does. Batched Invoice is the screen for it, and
+     * the AP/AR journals are what pressing Export produces. Three nav rows for
+     * one flow is the duplication.
      *
-     * So the labels say what each one produces instead of what it is internally. "BC365
-     * Export" cannot be mistaken for "Carrier Invoices"; "Batch Posting" beside "Batched
-     * Invoices" could be mistaken for almost anything. The routes are untouched — this is
-     * only what a human reads.
-     *
-     * Grouping them also fixes a real gap: /batched-invoices was not in the sidebar AT ALL
-     * and could only be reached from a Quick Action or a button on the claims list, so an
-     * admin who did not already know it existed could not find it.
+     * HIDDEN, NOT DELETED — his instruction, and the right call while the batch
+     * screen is still being finished. Every route still resolves, so a bookmark
+     * or a direct link keeps working and nothing has to be rebuilt if a piece of
+     * the BC365 UI turns out to be wanted after all.
      */
-    to: '/call-center/batch-posting',
+    to: '/call-center/batched-invoices',
     label: 'Finance',
     icon: (
       <svg {...ICON_PROPS}>
@@ -128,10 +131,7 @@ const adminItems: SidebarItem[] = [
       </svg>
     ),
     children: [
-      // `end` so opening a specific batch does not leave two rows looking active.
-      { to: '/call-center/batch-posting', label: 'BC365 Export', end: true },
-      { to: '/call-center/batch-posting/history', label: 'Export History' },
-      { to: '/call-center/batched-invoices', label: 'Carrier Invoices' },
+      { to: '/call-center/batched-invoices', label: 'Batched Invoice', end: true },
     ],
   },
   {
