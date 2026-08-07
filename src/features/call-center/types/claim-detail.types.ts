@@ -106,6 +106,19 @@ export interface WorkOrderSendState {
   faxMarkedAt: string | null;  // ISO timestamp of fax-marked moment
 }
 
+/** The documents SIMCA produces itself, as opposed to what a CSR uploads. */
+export type SystemDocumentKind =
+  | 'WORK_ORDER_PDF'
+  | 'CARRIER_INVOICE_PDF'
+  | 'SHOP_INVOICE_PDF';
+
+export interface SystemDocument {
+  id:        string;
+  name:      string;
+  /** When THIS version was issued — a re-audit or a re-send writes a new one. */
+  createdAt: string;
+}
+
 export interface ClaimDetail {
   id?: string;
   shopId?: string;
@@ -150,4 +163,17 @@ export interface ClaimDetail {
    *  the column — those render as a date with no name rather than attributing
    *  a sign-off to someone who may not have made it. */
   audited?: { at: string; by: string | null } | null;
+  /**
+   * The CURRENT version of each document this system generated for the claim,
+   * keyed by kind — WORK_ORDER_PDF, CARRIER_INVOICE_PDF, SHOP_INVOICE_PDF.
+   *
+   * Carried on the claim rather than fetched with the Documents card, because
+   * the icons live in the header and that card is on the other tab: a claim
+   * opened on Claim Info would otherwise show no icons at all until the CSR
+   * wandered over to Parts & Invoice and back.
+   *
+   * A kind is ABSENT when there is no such document. Present-but-null would be
+   * ambiguous — "there isn't one" reads the same as "we didn't load it".
+   */
+  systemDocuments?: Partial<Record<SystemDocumentKind, SystemDocument>>;
 }

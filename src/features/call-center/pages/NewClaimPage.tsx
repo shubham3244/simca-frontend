@@ -48,6 +48,7 @@ import { checkPolicyDates } from '../utils/policyDateValidators';
 import { AbortClaimModal } from '../components/AbortClaimModal';
 import { AddressAutocomplete } from '../components/AddressAutocomplete';
 import { ClaimLogsModal } from '../components/ClaimLogsModal';
+import { DocumentIcons } from '../components/DocumentIcons';
 import { PendingCsrAuditBanner } from '../components/PendingCsrAuditBanner';
 import { AddChargeModal, type ChargeKind } from '../components/AddChargeModal';
 import { AddCustomPartModal } from '../components/AddCustomPartModal';
@@ -1060,23 +1061,21 @@ export function NewClaimPage() {
         >
           View Logs
         </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => void handlePrintClaim()}
-          isLoading={printingClaim}
-          disabled={!isSaved || printingClaim}
-          title={!isSaved ? GATED_TOOLTIP : 'Opens the work order PDF to view or print'}
-          leftIcon={
-            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <polyline points="6 9 6 2 18 2 18 9" />
-              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
-              <rect x="6" y="14" width="12" height="8" />
-            </svg>
-          }
-        >
-          Print Claim
-        </Button>
+        {/*
+          The documents, as icons rather than buttons (Akash 2026-08-08: "replace
+          large document buttons with small document icons… allow opening
+          documents directly in a new tab for viewing, printing, or downloading").
+
+          "Print Claim" used to sit here as a fourth full-width button and was
+          never really an action — it opened the work order PDF. It is the work
+          order icon now, and the two invoices join it once the audit issues them.
+        */}
+        <DocumentIcons
+          docs={savedClaim?.systemDocuments}
+          controlNo={savedClaim?.controlNo ?? null}
+          onPrintWorkOrder={() => void handlePrintClaim()}
+          printing={printingClaim}
+        />
       </div>
 
       {/* Tabs */}
