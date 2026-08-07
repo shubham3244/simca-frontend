@@ -75,17 +75,26 @@ const PHOTO_ACCEPT = '.jpg,.jpeg,.png,image/jpeg,image/png';
 const allowedExtFor = (kind?: ClaimDocumentKind) => (kind === 'PHOTO' ? PHOTO_EXT : ALLOWED_EXT);
 const acceptFor = (kind?: ClaimDocumentKind) => (kind === 'PHOTO' ? PHOTO_ACCEPT : ACCEPT);
 
-const KIND_META: Record<ClaimDocumentKind, { label: string; dot: string; text: string }> = {
+const KIND_META: Record<string, { label: string; dot: string; text: string }> = {
   INVOICE_ANNEXURE:   { label: 'Invoice / annexure', dot: 'bg-blue-500',     text: 'text-blue-700' },
   // Teal — NOT violet (violet is reserved for the INVOICED status pill).
   CALIBRATION_REPORT: { label: 'Calibration report', dot: 'bg-[#0E7C86]',    text: 'text-[#0E7C86]' },
   SHOP_INVOICE_PROOF: { label: 'Shop invoice proof',  dot: 'bg-amber-500',    text: 'text-amber-700' },
   PHOTO:              { label: 'Photo',               dot: 'bg-green-500',    text: 'text-green-700' },
   OTHER:              { label: 'Other',               dot: 'bg-gray-400',     text: 'text-muted-foreground' },
+  /*
+   * NOT a kind anyone can upload — it is absent from CLAIM_DOCUMENT_KINDS and from the
+   * tiles below on purpose, because the work-order PDF is the system's own record of
+   * what was e-mailed to the shop and nobody should be able to hand-upload a forgery.
+   * It still needs a LABEL: every send archives a row, so these appear in the list, and
+   * without an entry here kindMeta's fallback rendered the one document on the claim
+   * that is not "other" as "Other".
+   */
+  WORK_ORDER_PDF:     { label: 'Work order (sent)',   dot: 'bg-violet-500',   text: 'text-violet-700' },
 };
 
 function kindMeta(kind: string) {
-  return KIND_META[kind as ClaimDocumentKind] ?? KIND_META.OTHER;
+  return KIND_META[kind] ?? KIND_META.OTHER;
 }
 
 const TILES: { kind: ClaimDocumentKind; sub: string; iconBg: string; icon: ReactNode }[] = [
