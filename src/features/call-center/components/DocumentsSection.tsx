@@ -54,6 +54,14 @@ interface DocumentsSectionProps {
     count:            number;
     needsInvoice:     boolean;
     needsCalibration: boolean;
+    /** Is a copy of the shop's bill on file, in ANY of the forms that count?
+     *  The audit gate accepts INVOICE_ANNEXURE (this card's "Shop invoice" row)
+     *  or SHOP_INVOICE_PROOF (uploaded from the Totals panel when the variance
+     *  is over tolerance), so `!needsInvoice` alone is the wrong question: an
+     *  over-tolerance claim can satisfy the backend while this checklist still
+     *  shows the invoice row outstanding. Reported separately so the audit
+     *  button and the backend agree about when it will work. */
+    hasShopInvoiceCopy: boolean;
   }) => void;
 }
 
@@ -331,6 +339,7 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts, onSummaryC
   );
   const hasKind = (k: ClaimDocumentKind) => docs.some((d) => d.kind === k);
   const invoiceDone = hasKind('INVOICE_ANNEXURE');
+  const hasShopInvoiceCopy = invoiceDone || hasKind('SHOP_INVOICE_PROOF');
   const calDone     = hasKind('CALIBRATION_REPORT');
   const showChecklist = !invoiceDone || (needsCalibration && !calDone);
 
@@ -348,11 +357,12 @@ export function DocumentsSection({ claimIdOrRef, isClaimSaved, parts, onSummaryC
   // doesn't nag before uploads are even possible.
   useEffect(() => {
     onSummaryChange?.({
-      count:            docs.length,
-      needsInvoice:     isClaimSaved && !invoiceDone,
-      needsCalibration: isClaimSaved && needsCalibration && !calDone,
+      count:              docs.length,
+      needsInvoice:       isClaimSaved && !invoiceDone,
+      needsCalibration:   isClaimSaved && needsCalibration && !calDone,
+      hasShopInvoiceCopy,
     });
-  }, [docs.length, isClaimSaved, invoiceDone, needsCalibration, calDone, onSummaryChange]);
+  }, [docs.length, isClaimSaved, invoiceDone, needsCalibration, calDone, hasShopInvoiceCopy, onSummaryChange]);
 
   // ── Gate: documents need a persisted claim ─────────────────────────────────
   if (!isClaimSaved || !claimIdOrRef) {

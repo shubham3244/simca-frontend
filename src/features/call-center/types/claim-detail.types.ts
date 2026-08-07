@@ -143,4 +143,11 @@ export interface ClaimDetail {
    *  consumer that doesn't render the Send WO panel; absent for legacy
    *  loads before the migration landed. */
   workOrder?: WorkOrderSendState;
+  /** The audit freeze. Non-null once a CSR has signed off the shop's invoice
+   *  against the system total: the claim's money is locked SERVER-SIDE (every
+   *  parts/labour/carrier write returns 409), so the UI padlocks rather than
+   *  letting the CSR find out by clicking. `by` is null on audits that predate
+   *  the column — those render as a date with no name rather than attributing
+   *  a sign-off to someone who may not have made it. */
+  audited?: { at: string; by: string | null } | null;
 }

@@ -324,10 +324,11 @@ export function NewClaimPage() {
   // top-of-tab nudge on Parts & Invoice so the mandatory shop invoice isn't
   // missed (it lives lower on the same tab — never behind a separate tab).
   const [docStatus, setDocStatus] = useState<{
-    count: number; needsInvoice: boolean; needsCalibration: boolean;
-  }>({ count: 0, needsInvoice: false, needsCalibration: false });
+    count: number; needsInvoice: boolean; needsCalibration: boolean; hasShopInvoiceCopy: boolean;
+  }>({ count: 0, needsInvoice: false, needsCalibration: false, hasShopInvoiceCopy: false });
   const handleDocSummary = useCallback(
-    (s: { count: number; needsInvoice: boolean; needsCalibration: boolean }) => setDocStatus(s),
+    (s: { count: number; needsInvoice: boolean; needsCalibration: boolean; hasShopInvoiceCopy: boolean }) =>
+      setDocStatus(s),
     [],
   );
   // Populated by onSubmit after both POSTs succeed. While null, the page is in
@@ -1140,6 +1141,16 @@ export function NewClaimPage() {
                 </div>
               )}
               <PartsAndInvoiceTab
+                audited={savedClaim?.audited ?? null}
+                /* An invoice exists once it has a number — the empty shape the
+                   adapter substitutes for a claim with none has ''. */
+                hasInvoice={Boolean(savedClaim?.invoice?.invoiceNumber)}
+                hasShopInvoiceDoc={docStatus.hasShopInvoiceCopy}
+                canUnaudit={role === 'MANAGER' || role === 'ADMIN'}
+                onGoToDocuments={() => {
+                  document.getElementById('claim-documents')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
                 claimIdOrRef={savedClaim?.controlNo ?? null}
                 isClaimSaved={isSaved}
                 carrierValue={savedClaim?.carrier ?? ''}
@@ -2387,6 +2398,18 @@ interface PartsAndInvoiceTabProps {
      *  cascade-remove warning when a glass is removed. */
     linkedToPartId?: string | null;
   }>;
+  /** The claim's audit state. Non-null => the money is frozen SERVER-SIDE:
+   *  every parts/labour write returns 409. The UI must padlock rather than let
+   *  the CSR discover it by clicking. */
+  audited?:        { at: string; by: string | null } | null;
+  /** True once an invoice exists — the audit button needs one to audit. */
+  hasInvoice?:     boolean;
+  /** Does the claim already carry a copy of the shop's invoice? */
+  hasShopInvoiceDoc?: boolean;
+  /** MANAGER/ADMIN only — supplying it renders the Un-audit button. */
+  canUnaudit?:     boolean;
+  /** Scrolls to the Documents card (the "A shop invoice is required." route). */
+  onGoToDocuments?: () => void;
   /** Priced labour lines (auto from glass labour hours, or manual). Shown as
    *  read-only rows in the parts list for legacy parity (Akash 2026-07-24) —
    *  the same labour already summed in the Totals "Labour" bucket. The
@@ -2409,6 +2432,11 @@ export function PartsAndInvoiceTab({
   parts,
   labour = [],
   onItemsChanged,
+  audited = null,
+  hasInvoice = false,
+  hasShopInvoiceDoc = false,
+  canUnaudit = false,
+  onGoToDocuments,
 }: PartsAndInvoiceTabProps) {
   const { code } = useCountry();
   const [nagsOpen,        setNagsOpen]        = useState(false);
@@ -2504,6 +2532,44 @@ export function PartsAndInvoiceTab({
     }
   };
 
+  /**
+   * Audit the invoice — the explicit sign-off that freezes the claim.
+   *
+   * Every precondition is re-checked server-side, so this deliberately does NOT
+   * pre-validate: a stale tab whose figures have moved must be refused by the
+   * backend, not waved through because the browser still believes the totals
+   * matched. The panel's own gating exists to make the button honest, not to
+   * decide the outcome.
+   */
+  const handleAudit = async () => {
+    if (!claimIdOrRef) return;
+    try {
+      await claimsApi.auditInvoice(claimIdOrRef);
+      toast.success('Invoice audited — the claim is now locked and will go to the next finance batch.', { duration: 8000 });
+      await onItemsChanged();
+    } catch (err) {
+      const apiErr = err as ApiErrorResponse | undefined;
+      // The BE messages name the missing step ("A shop invoice is required.",
+      // "…re-record the shop invoice against the current total"), so surfacing
+      // it verbatim is more useful than any generic wording we could substitute.
+      toast.error(apiErr?.message ?? 'Could not audit the invoice. Please try again.', { duration: 10000 });
+      throw err;
+    }
+  };
+
+  /** Reverse the audit — manager/admin, and only before a batch takes it. */
+  const handleUnaudit = async () => {
+    if (!claimIdOrRef) return;
+    try {
+      await claimsApi.unauditInvoice(claimIdOrRef);
+      toast.success('Audit reversed — the claim is editable again.', { duration: 8000 });
+      await onItemsChanged();
+    } catch (err) {
+      const apiErr = err as ApiErrorResponse | undefined;
+      toast.error(apiErr?.message ?? 'Could not un-audit the claim.', { duration: 10000 });
+    }
+  };
+
   // Re-price when the SAVED carrier changes. The BE pricing-preview resolves the
   // effective rule from the claim's carrier/insurer, so switching carriers must
   // re-fetch the totals to re-price the parts under the new rule. carrierValue
@@ -2531,14 +2597,24 @@ export function PartsAndInvoiceTab({
   if (vehicleModel.trim() === '')      partGateMissing.push('vehicle model');
   if (vehicleBodyStyle.trim() === '')  partGateMissing.push('vehicle body style');
 
-  const canAddParts =
-    isClaimSaved && Boolean(claimIdOrRef) && partGateMissing.length === 0;
+  /*
+   * An audited claim is FROZEN. Every add/change/remove below returns 409 from
+   * the domain layer, so offering the controls would only teach the CSR that the
+   * buttons lie. This is the legacy behaviour: the toolbar goes, the pencil
+   * becomes a padlock, and the delete disappears.
+   */
+  const frozen = Boolean(audited);
 
-  const gateReason = !isClaimSaved
-    ? 'Save the claim before adding parts'
-    : partGateMissing.length > 0
-      ? `Select ${partGateMissing.join(', ')} before adding parts`
-      : '';
+  const canAddParts =
+    isClaimSaved && Boolean(claimIdOrRef) && partGateMissing.length === 0 && !frozen;
+
+  const gateReason = frozen
+    ? 'This claim has been audited — its parts and labour are locked'
+    : !isClaimSaved
+      ? 'Save the claim before adding parts'
+      : partGateMissing.length > 0
+        ? `Select ${partGateMissing.join(', ')} before adding parts`
+        : '';
 
   const actionButtons = code === 'AU'
     ? [...COMMON_ACTION_BUTTONS, ...AU_EXTRA_BUTTONS]
@@ -2734,14 +2810,30 @@ export function PartsAndInvoiceTab({
                     <td className={priceCell}>{money(item.shopPrice)}</td>
                     <td className={priceCell}>{money(item.carrierPrice)}</td>
                     <td className="py-4 pr-4">
-                      <button
-                        type="button"
-                        className="text-sm font-medium text-destructive hover:underline disabled:opacity-50"
-                        disabled={removingId === item.id}
-                        onClick={() => handleRemove(item.id)}
-                      >
-                        {removingId === item.id ? 'Removing…' : 'Remove'}
-                      </button>
+                      {frozen ? (
+                        /* The padlock the legacy system showed in place of the
+                           pencil once an invoice was audited. A tooltip, not a
+                           disabled button: there is nothing to re-enable. */
+                        <span
+                          className="inline-flex items-center text-muted-foreground"
+                          title="Audited — this line cannot be changed"
+                          aria-label="Audited — this line cannot be changed"
+                          data-testid="part-locked"
+                        >
+                          <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <rect width="18" height="11" x="3" y="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                          </svg>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="text-sm font-medium text-destructive hover:underline disabled:opacity-50"
+                          disabled={removingId === item.id}
+                          onClick={() => handleRemove(item.id)}
+                        >
+                          {removingId === item.id ? 'Removing…' : 'Remove'}
+                        </button>
+                      )}
                     </td>
                   </tr>
                   );
@@ -2869,6 +2961,12 @@ export function PartsAndInvoiceTab({
           claimIdOrRef={claimIdOrRef}
           refreshKey={refreshKey}
           onGenerate={handleGenerateInvoice}
+          audited={audited}
+          hasInvoice={hasInvoice}
+          hasShopInvoiceDoc={hasShopInvoiceDoc}
+          onAudit={handleAudit}
+          onUnaudit={canUnaudit ? handleUnaudit : undefined}
+          onGoToDocuments={onGoToDocuments}
         />
       </ErrorBoundary>
     </div>

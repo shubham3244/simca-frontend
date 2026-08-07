@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { claimsApi, type PricingPreview } from '../api/claims.api';
 import { formatCurrency } from '../../../utils/format';
 import { Button } from '../../../components/ui/Button';
+import { Checkbox } from '../../../components/ui/Checkbox';
 import { Input } from '../../../components/ui/Input';
+import { Modal } from '../../../components/ui/Modal';
 import { Select } from '../../../components/ui/Select';
 import {
   computeVariance,
@@ -35,6 +37,14 @@ export interface GenerateInvoicePayload {
   proof:         File | null;
 }
 
+/** The claim's audit state, straight off the claim payload. */
+export interface AuditState {
+  /** ISO timestamp of the sign-off. */
+  at: string;
+  /** Who signed off, or null for audits predating the column. */
+  by: string | null;
+}
+
 interface Props {
   claimIdOrRef: string | null;
   /** Caller bumps this number after every parts mutation to trigger a refetch. */
@@ -47,6 +57,26 @@ interface Props {
   tolerance?:   number;
   /** Reason dropdown values — placeholder set until Akash confirms the real list. */
   reasons?:     readonly string[];
+
+  // ── The audit (Sprint 5) ──────────────────────────────────────────────────
+  /** Non-null once the claim is audited: the money is frozen server-side. */
+  audited?:     AuditState | null;
+  /** True once an invoice exists — you audit an invoice, so the button cannot
+   *  appear before there is one. */
+  hasInvoice?:  boolean;
+  /** Does the claim already carry a copy of the shop's invoice (kind
+   *  INVOICE_ANNEXURE or SHOP_INVOICE_PROOF)? The BE refuses the audit without
+   *  one; knowing here is what lets us say so BEFORE the click instead of
+   *  turning a required step into an error message. */
+  hasShopInvoiceDoc?: boolean;
+  /** Runs the audit. Omitted = the panel is read-only (insurer/preview views). */
+  onAudit?:     () => Promise<void>;
+  /** Reverses it. Only supplied for MANAGER/ADMIN — the button does not render
+   *  for anyone else, and the BE refuses them anyway. */
+  onUnaudit?:   () => Promise<void>;
+  /** Jump to the Documents card so "upload the shop invoice" is one click, not
+   *  a hunt down the page. */
+  onGoToDocuments?: () => void;
 }
 
 function $(n: number): string {
@@ -87,6 +117,12 @@ export function TotalsPanel({
   onGenerate,
   tolerance = DEFAULT_VARIANCE_TOLERANCE,
   reasons = DEFAULT_VARIANCE_REASONS,
+  audited = null,
+  hasInvoice = false,
+  hasShopInvoiceDoc = false,
+  onAudit,
+  onUnaudit,
+  onGoToDocuments,
 }: Props) {
   const [preview, setPreview] = useState<PricingPreview | null>(null);
   const [loading, setLoading] = useState(false);
@@ -113,6 +149,18 @@ export function TotalsPanel({
   const [proof,  setProof]  = useState<File | null>(null);
   const [generating, setGenerating] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  // ── Audit ─────────────────────────────────────────────────────────────────
+  // Two modals, mirroring the legacy flow exactly: pressing "Invoice audited"
+  // with no shop invoice on file pops the requirement, and otherwise pops the
+  // confirmation with its tick-box. The tick-box is NOT ceremony — the audit is
+  // the last moment anyone reads these figures before they become an AP payment
+  // to the shop and an AR bill to the carrier, and reversing it afterwards needs
+  // a manager (or, once a batch has taken it, finance).
+  const [needsDocOpen, setNeedsDocOpen] = useState(false);
+  const [confirmOpen,  setConfirmOpen]  = useState(false);
+  const [confirmTicked, setConfirmTicked] = useState(false);
+  const [auditing, setAuditing] = useState(false);
 
   useEffect(() => {
     if (!claimIdOrRef) {
@@ -156,6 +204,13 @@ export function TotalsPanel({
     sys?.total ?? 0,
     tolerance,
   );
+
+  /*
+   * Audited => the right-hand panel is read-only. The backend refuses
+   * recordShopInvoice on an audited claim, so leaving these editable would invite
+   * the CSR to retype a whole invoice into fields that cannot be saved.
+   */
+  const frozen = Boolean(audited);
 
   const invOk    = invNum.trim() !== '' && invDate.trim() !== '';
   const noteOk   = reason !== 'Other' || note.trim() !== '';
@@ -208,6 +263,43 @@ export function TotalsPanel({
   else if (variance.over && !reasonOk) hint = 'Variance is over tolerance — add a reason and proof to continue.';
   else hint = variance.matches ? 'Invoice matches — ready to generate.' : 'Ready to generate.';
 
+  /**
+   * "Invoice audited".
+   *
+   * The shop-invoice check happens HERE rather than by disabling the button,
+   * because the legacy flow taught the CSR what was missing by telling her — a
+   * greyed-out control with no explanation is the thing she complains about. The
+   * backend enforces the same rule regardless; this is the friendly half.
+   */
+  function handleAuditClick() {
+    if (!hasShopInvoiceDoc) {
+      setNeedsDocOpen(true);
+      return;
+    }
+    setConfirmTicked(false);
+    setConfirmOpen(true);
+  }
+
+  async function handleConfirmAudit() {
+    if (!onAudit) return;
+    setAuditing(true);
+    try {
+      await onAudit();
+      setConfirmOpen(false);
+    } catch {
+      /*
+       * Swallowed HERE rather than left to the caller. onAudit surfaces the backend's
+       * message as a toast and re-throws so this knows the audit did not happen; if
+       * that rejection escaped it would be an unhandled promise rejection on every
+       * refused audit — the same trap handleGenerate's contract already documents.
+       * The modal stays open with the tick intact, so the toast lands against the
+       * dialog the CSR is looking at instead of a screen that silently reverted.
+       */
+    } finally {
+      setAuditing(false);
+    }
+  }
+
   async function handleGenerate() {
     if (!onGenerate || !sys) return;
     const payload: GenerateInvoicePayload = {
@@ -243,6 +335,34 @@ export function TotalsPanel({
           {taxLabel && <> · Tax: <b className="font-semibold text-foreground/80">{taxLabel}</b></>}
         </span>
       </div>
+
+      {/*
+        The audited banner. Sits above both columns rather than beside the button
+        because it is a fact about the whole claim, not about the totals block:
+        the parts list is padlocked, the carrier and deductible are frozen, and
+        the CSR needs to know that before she scrolls anywhere.
+      */}
+      {audited && (
+        <div
+          data-testid="audited-banner"
+          className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-emerald-900"
+        >
+          <svg className="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect width="18" height="11" x="3" y="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
+          </svg>
+          <span className="text-sm font-bold">Invoice audited</span>
+          <span className="text-sm">
+            {/* "Audited by x@y : 2026-07-15", or just the date when the actor was
+                never captured — see the backfill in migration 20260807120000. */}
+            {audited.by ? `Audited by ${audited.by} : ` : 'Audited : '}
+            {audited.at.slice(0, 10)}
+          </span>
+          <span className="ml-auto text-xs">
+            The amounts are locked. A manager can un-audit while the claim is still
+            waiting for a finance batch.
+          </span>
+        </div>
+      )}
 
       <div className="mt-5 grid grid-cols-1 gap-6 md:grid-cols-2 md:gap-0">
         {/* ── LEFT: system total (read-only, from the engine) ── */}
@@ -294,14 +414,15 @@ export function TotalsPanel({
           </p>
 
           <div className="grid grid-cols-2 gap-3">
-            <Input label="Invoice #" required placeholder="e.g. 10482" value={invNum} onChange={(e) => setInvNum(e.target.value)} />
-            <Input label="Date" required type="date" value={invDate} onChange={(e) => setInvDate(e.target.value)} />
+            <Input label="Invoice #" required disabled={frozen} placeholder="e.g. 10482" value={invNum} onChange={(e) => setInvNum(e.target.value)} />
+            <Input label="Date" required disabled={frozen} type="date" value={invDate} onChange={(e) => setInvDate(e.target.value)} />
           </div>
 
           <div className="mt-3">
             <Input
               label="Shop amount (pre-tax)"
               required
+              disabled={frozen}
               type="number"
               step="0.01"
               inputMode="decimal"
@@ -318,6 +439,7 @@ export function TotalsPanel({
                 <Input
                   key={`in-${c.name}`}
                   label={`${c.name} %`}
+                  disabled={frozen}
                   type="number"
                   step="0.001"
                   inputMode="decimal"
@@ -332,6 +454,7 @@ export function TotalsPanel({
           <div className="mt-3 grid grid-cols-2 gap-3">
             <Input
               label="Shop admin fee"
+              disabled={frozen}
               type="number"
               step="0.01"
               inputMode="decimal"
@@ -341,6 +464,7 @@ export function TotalsPanel({
             />
             <Input
               label="Shop admin fee tax"
+              disabled={frozen}
               type="number"
               step="0.01"
               inputMode="decimal"
@@ -353,6 +477,7 @@ export function TotalsPanel({
           <div className="mt-3">
             <Input
               label="Deductible"
+              disabled={frozen}
               type="number"
               step="0.01"
               inputMode="decimal"
@@ -363,7 +488,7 @@ export function TotalsPanel({
           </div>
 
           {/* Recalc is live; Calculate stays as an explicit trigger (per handoff). */}
-          <Button variant="outline" className="mt-4 w-full" onClick={() => { /* live — no-op */ }}>
+          <Button variant="outline" className="mt-4 w-full" disabled={frozen} onClick={() => { /* live — no-op */ }}>
             Calculate
           </Button>
 
@@ -464,7 +589,7 @@ export function TotalsPanel({
                   </div>
                 )}
 
-                {onGenerate && (
+                {onGenerate && !audited && (
                   <div className="mt-4 flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
                     <span className="mr-auto max-w-[58%] text-xs text-muted-foreground">{hint}</span>
                     <Button
@@ -483,8 +608,163 @@ export function TotalsPanel({
                 )}
               </div>
             )}
+
+            {/*
+              THE AUDIT BLOCK — deliberately OUTSIDE the variance.started branch
+              above. That branch keys off local state (`shopAmount`), which is
+              empty on a freshly-loaded page, so an already-audited claim reopened
+              tomorrow would otherwise render "Enter the shop amount to compare it
+              against the system total" and hide its own audited state.
+            */}
+            {onAudit && hasInvoice && (
+              <div className="mt-4 border-t border-border pt-4">
+                {audited ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span
+                      data-testid="audited-button"
+                      className="inline-flex flex-1 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white"
+                    >
+                      <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M20 6 9 17l-5-5" />
+                      </svg>
+                      Invoice audited
+                    </span>
+                    {/* Manager-only, and only rendered when the caller supplies it —
+                        the BE refuses a CSR regardless, but offering a button that
+                        always 403s is its own kind of bug. */}
+                    {onUnaudit && (
+                      <Button variant="outline" onClick={() => void onUnaudit()}>
+                        Un-audit
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center justify-end gap-3">
+                      <span className="mr-auto max-w-[58%] text-xs text-muted-foreground">
+                        {hasShopInvoiceDoc
+                          ? 'Check the figures against the shop’s bill, then audit.'
+                          : 'A copy of the shop’s invoice is needed before you can audit.'}
+                      </span>
+                      <Button
+                        data-testid="audit-button"
+                        onClick={handleAuditClick}
+                        isLoading={auditing}
+                        leftIcon={
+                          <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <rect width="18" height="11" x="3" y="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                          </svg>
+                        }
+                      >
+                        Invoice audited
+                      </Button>
+                    </div>
+                    {/*
+                      Said plainly, because the consequence is invisible and
+                      expensive: opening the posting entry moved from generating the
+                      invoice to auditing it, so an invoiced-but-unaudited claim now
+                      sits still. Nobody chases what they do not know has stopped.
+                    */}
+                    <p className="mt-2 text-right text-xs text-amber-700">
+                      Not audited yet — this claim will not reach the finance batch until it is.
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         </div>
+
+        {/* ── "A shop invoice is required." ── */}
+        <Modal
+          isOpen={needsDocOpen}
+          onClose={() => setNeedsDocOpen(false)}
+          title="A shop invoice is required"
+          maxWidth="sm"
+        >
+          <div className="p-5">
+            <p className="text-sm text-foreground">
+              Upload a copy of the shop&rsquo;s invoice before auditing this claim. It is the
+              record of what the shop actually billed, and the audit is a sign-off against it.
+            </p>
+            <div className="mt-5 flex justify-end gap-3">
+              <Button variant="outline" onClick={() => setNeedsDocOpen(false)}>Close</Button>
+              {onGoToDocuments && (
+                <Button onClick={() => { setNeedsDocOpen(false); onGoToDocuments(); }}>
+                  Go to documents
+                </Button>
+              )}
+            </div>
+          </div>
+        </Modal>
+
+        {/* ── Audit Confirmation ── */}
+        <Modal
+          isOpen={confirmOpen}
+          onClose={() => setConfirmOpen(false)}
+          title="Audit Confirmation"
+          maxWidth="lg"
+        >
+          <div className="p-5">
+            <label className="flex cursor-pointer select-none items-start gap-3">
+              <Checkbox
+                data-testid="audit-confirm-checkbox"
+                checked={confirmTicked}
+                onChange={(e) => setConfirmTicked(e.target.checked)}
+              />
+              <span className="text-sm text-foreground">
+                I confirm that I have entered the correct amounts and can proceed to audit
+                the invoice.
+              </span>
+            </label>
+
+            {/* The figures being signed off, restated in the modal. Confirming
+                something you have to scroll behind a dialog to re-read is how a
+                tick-box becomes a reflex. */}
+            {sys && (
+              <dl className="mt-4 space-y-1 rounded-md border border-border bg-accent/30 px-3.5 py-3 text-sm">
+                <div className="flex justify-between">
+                  <dt className="text-muted-foreground">System total</dt>
+                  <dd className="font-semibold tabular-nums">{$(sys.total)}</dd>
+                </div>
+                {variance.started && (
+                  <>
+                    <div className="flex justify-between">
+                      <dt className="text-muted-foreground">Shop total</dt>
+                      <dd className="font-semibold tabular-nums">{$(variance.shopTotal)}</dd>
+                    </div>
+                    <div className="flex justify-between">
+                      <dt className="text-muted-foreground">Variance</dt>
+                      <dd className={'font-bold tabular-nums ' + (variance.over ? 'text-amber-700' : 'text-emerald-700')}>
+                        {signed(variance.variance)}
+                      </dd>
+                    </div>
+                  </>
+                )}
+              </dl>
+            )}
+
+            <p className="mt-3 text-xs text-muted-foreground">
+              After auditing, the parts, labour, carrier and deductible on this claim are
+              locked. A manager can reverse it while the claim is still waiting for a finance
+              batch; once it has been exported, corrections go through finance as a credit.
+            </p>
+
+            <div className="mt-5 flex justify-end gap-3">
+              <Button variant="outline" onClick={() => setConfirmOpen(false)} disabled={auditing}>
+                Cancel
+              </Button>
+              <Button
+                data-testid="audit-confirm-submit"
+                onClick={() => void handleConfirmAudit()}
+                disabled={!confirmTicked}
+                isLoading={auditing}
+              >
+                Confirm Audit
+              </Button>
+            </div>
+          </div>
+        </Modal>
       </div>
     </section>
   );

@@ -152,6 +152,15 @@ interface BeClaimDetail {
   workOrderSentAt:       string | null;
   workOrderSentToEmail:  string | null;
   workOrderFaxMarkedAt:  string | null;
+  /** ISO timestamp of the CSR's sign-off, or null. Non-null means the claim's
+   *  MONEY is frozen server-side: parts, labour, carrier and deductible are
+   *  refused with a 409, so the UI must padlock rather than let the CSR find
+   *  out by clicking. */
+  auditedAt:             string | null;
+  /** Who signed off, for the "Audited by x@y : date" footer. Null on audits
+   *  that predate the column — those render as the date alone rather than
+   *  attributing the sign-off to someone who may not have made it. */
+  auditedByEmail:        string | null;
   parts: Array<{
     id: string; partNumber: string; description: string | null;
     quantity: number; taxable: boolean;
@@ -272,6 +281,9 @@ function adaptClaimDetail(be: BeClaimDetail): ClaimDetail {
       sentToEmail: be.workOrderSentToEmail,
       faxMarkedAt: be.workOrderFaxMarkedAt,
     },
+    // Collapsed to one nullable object so callers branch on presence rather than
+    // on a timestamp that is meaningless when null.
+    audited: be.auditedAt ? { at: be.auditedAt, by: be.auditedByEmail ?? null } : null,
   };
 }
 
@@ -574,6 +586,43 @@ export const claimsApi = {
     return env.data;
   },
 
+  /**
+   * AUDIT the invoice — the CSR's explicit sign-off, and the moment the claim's
+   * money freezes server-side.
+   *
+   * Every precondition is enforced by the backend, not here: an invoice must
+   * exist, the shop's figures must be recorded, a copy of the shop's invoice
+   * must be uploaded, an over-tolerance variance must still carry its reason and
+   * proof, and the invoice total must still match the figure that was recorded.
+   * The UI mirrors those rules so the button is honest about when it will work,
+   * but the server is what actually decides — a stale tab must not be able to
+   * sign off on figures that have moved.
+   *
+   * 409 = already audited (or someone else just audited it). 400 = a
+   * precondition is unmet, and the message says which.
+   */
+  async auditInvoice(idOrControlNo: string): Promise<AuditResult> {
+    const env = await apiClient.post<Envelope<AuditResult>>(
+      `/claims/${encodeURIComponent(idOrControlNo)}/audit`,
+      {},
+    );
+    return env.data;
+  },
+
+  /**
+   * Reverse an audit so the claim can be corrected — MANAGER/ADMIN only, and
+   * only while the finance entry is still PENDING. Refused with a 409 once a
+   * batch run has claimed or posted it, because from that point the amounts are
+   * in BC365 and the correction is a finance credit.
+   */
+  async unauditInvoice(idOrControlNo: string): Promise<AuditResult> {
+    const env = await apiClient.post<Envelope<AuditResult>>(
+      `/claims/${encodeURIComponent(idOrControlNo)}/unaudit`,
+      {},
+    );
+    return env.data;
+  },
+
   // ── Sprint 3.12 — claim documents (Azure Blob) ─────────────────────────────
 
   /** List the (non-deleted) documents attached to a claim. */
@@ -691,6 +740,8 @@ export const claimsApi = {
 
 export const CLAIM_DOCUMENT_KINDS = [
   'CALIBRATION_REPORT',
+  // The SHOP'S OWN INVOICE — historical name. The Documents checklist labels this
+  // "Shop invoice", marks it required, and it is what satisfies the audit gate.
   'INVOICE_ANNEXURE',
   // Over-tolerance proof for a shop-invoice reconciliation (short-pay/audit).
   'SHOP_INVOICE_PROOF',
@@ -774,6 +825,16 @@ export interface ShopInvoiceRecord {
   overTolerance:   boolean;
   reason:          string | null;
   proofDocumentId: string | null;
+}
+
+/** What auditInvoice / unauditInvoice return. `auditedAt` is null after an
+ *  un-audit, which is what lets the caller update state from the response
+ *  rather than guessing the new value from which endpoint it called. */
+export interface AuditResult {
+  claimId:         string;
+  controlNo:       string;
+  auditedAt:       string | null;
+  auditedByEmail?: string | null;
 }
 
 // ── Sprint 3 types ─────────────────────────────────────────────────────────
