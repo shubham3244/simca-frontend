@@ -232,9 +232,13 @@ function WarnLine({ count, of, onOpenQueue }: { count: number; of?: number; onOp
       <IcFlag className="mr-2 shrink-0 text-bp-muted-2" />
       <span>
         <b className="text-bp-ink-2">
-          {count}{of ? ` of the ${of} exported documents` : ' documents'} carry a warning
+          {/* Singular at n=1. "1 documents carry a warning" is the same n=1 copy bug
+              that shipped 25 times across these screens, and a preview holding a
+              single document is the ORDINARY case on a quiet day, not an edge one. */}
+          {count}{of ? ` of the ${of} exported documents` : count === 1 ? ' document' : ' documents'}
+          {count === 1 ? ' carries' : ' carry'} a warning
         </b>{' '}
-        — they export{of ? 'ed' : ''} anyway and need no action.{' '}
+        — {count === 1 ? 'it exports' : 'they export'}{of ? 'ed' : ''} anyway and need{count === 1 ? 's' : ''} no action.{' '}
         <button type="button" className={linkish} onClick={() => onOpenQueue?.('#warnings')}>
           See what was flagged →
         </button>

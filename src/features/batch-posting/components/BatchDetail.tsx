@@ -865,9 +865,11 @@ export function BatchDetail({
               <IcFlag className="mt-0.5 shrink-0 text-bp-muted-2" />
               <span>
                 <b className="text-bp-ink-2">
-                  {warnCount} of the {batch.itemCount} exported documents carry a warning
+                  {warnCount} of the {batch.itemCount} exported document{batch.itemCount === 1 ? '' : 's'}
+                  {warnCount === 1 ? ' carries' : ' carry'} a warning
                 </b>{' '}
-                — they exported anyway and need no action. Each is chipped in the Findings column
+                — {warnCount === 1 ? 'it' : 'they'} exported anyway and need
+                {warnCount === 1 ? 's' : ''} no action. Each is chipped in the Findings column
                 below.
               </span>
             </div>

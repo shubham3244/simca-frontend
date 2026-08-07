@@ -29,9 +29,17 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   reporter: [['list']],
   use: {
-    // 127.0.0.1, not localhost — localhost resolves to ::1 first on this machine and
-    // the dev server binds IPv4, which surfaces as an AggregateError.
-    baseURL: 'http://127.0.0.1:5173',
+    /*
+     * 127.0.0.1, not localhost — localhost resolves to ::1 first on this machine and
+     * the dev server usually binds IPv4, which surfaces as an AggregateError.
+     *
+     * Overridable because that is not always true: `vite` started without --host binds
+     * [::1] ONLY on some runs, and then the IPv4 default is the one that cannot connect.
+     * Rather than restart someone's dev server to satisfy the test runner:
+     *   PLAYWRIGHT_BASE_URL=http://localhost:5173 npm run test:e2e
+     * Check with `netstat -ano | grep 5173` if a run dies on connection refused.
+     */
+    baseURL: process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:5173',
     headless: true,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

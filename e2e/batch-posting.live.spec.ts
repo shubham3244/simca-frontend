@@ -21,6 +21,20 @@ import { expect, test } from '@playwright/test';
  * `arrange-e2e-data.js --undo` puts the database back.
  */
 
+/*
+ * EVERY count-bearing matcher below is written `documents?` / `claims?` / `needs?`.
+ *
+ * These screens singularise correctly at n=1 — "Run batch — 1 document", "1 insurer
+ * NEEDS a BC365 customer number", "1 claim ready" — and three of these assertions were
+ * originally written against a fixture with several of everything, so they hard-coded
+ * the plural and then reported perfectly rendered pages as missing elements the first
+ * time a run had exactly one of something. A one-document batch is the ordinary case
+ * on a quiet day, not an edge case.
+ *
+ * It is the same n=1 blindness that shipped 25 wrong strings across these components,
+ * arriving from the other direction: there the fixtures were always plural, here the
+ * assertions are.
+ */
 const RUN = '/call-center/batch-posting';
 
 test.describe.configure({ mode: 'serial' });
@@ -35,7 +49,14 @@ test.describe('batch posting — live', () => {
 
     // Either the preview sentence or the genuine empty state. Both are correct outcomes for
     // real data; what must NOT appear is a crash or a spinner that never resolves.
-    const sentence = page.getByText('claims ready');
+    /*
+     * `claims? ready`, not the literal plural. The screen singularises correctly at
+     * n=1 — "1 claim ready" — so a plural-only matcher reports a perfectly rendered
+     * page as a missing element, and the spec's own "did you arrange the data?" hint
+     * never gets a chance to fire. That is the n=1 trap this repo keeps meeting, here
+     * inverted: the TEST hard-coded the plural.
+     */
+    const sentence = page.getByText(/claims? ready/);
     const empty = page.getByText('Nothing is waiting to export');
     await expect(sentence.or(empty).first()).toBeVisible({ timeout: 20_000 });
 
@@ -47,7 +68,9 @@ test.describe('batch posting — live', () => {
     }
 
     // The number on the button is what the run will actually emit.
-    await expect(page.getByRole('button', { name: /Run batch — \d+ documents/ })).toBeVisible();
+    // documents? — the button singularises at n=1 ("Run batch — 1 document"), and a
+    // one-document batch is the ordinary case on a quiet day. Same trap as above.
+    await expect(page.getByRole('button', { name: /Run batch — \d+ documents?/ })).toBeVisible();
   });
 
   test('the exception queue shows the causes really holding documents', async ({ page }) => {
@@ -60,12 +83,12 @@ test.describe('batch posting — live', () => {
   test('the repair paths load their real worklists', async ({ page }) => {
     await page.goto(`${RUN}/insurers`);
     await expect(
-      page.getByText(/need a BC365 customer number|Every insurer has a BC365 customer number/).first(),
+      page.getByText(/needs? a BC365 customer number|Every insurer has a BC365 customer number/).first(),
     ).toBeVisible({ timeout: 20_000 });
 
     await page.goto(`${RUN}/shops`);
     await expect(
-      page.getByText(/holding \d+ claims|Every shop resolves to a vendor account/).first(),
+      page.getByText(/holding \d+ claims?|Every shop resolves to a vendor account/).first(),
     ).toBeVisible({ timeout: 20_000 });
   });
 
@@ -83,18 +106,18 @@ test.describe('batch posting — live', () => {
      * insurer only appears after a run has actually held its documents.
      */
     await page.goto(RUN);
-    const run = page.getByRole('button', { name: /Run batch — \d+ documents/ });
+    const run = page.getByRole('button', { name: /Run batch — \d+ documents?/ });
     await expect(run).toBeEnabled({ timeout: 20_000 });
     await Promise.all([
       page.waitForResponse((r) => r.url().includes('/batch-posting/run') && r.request().method() === 'POST', { timeout: 60_000 }),
       run.click(),
     ]);
-    await expect(page.getByText(/documents emitted/).first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(/documents? emitted/).first()).toBeVisible({ timeout: 60_000 });
 
     // The insurer that held documents is now on the repair worklist, with a real count.
     await page.goto(`${RUN}/insurers`);
-    await expect(page.getByText(/need a BC365 customer number/)).toBeVisible({ timeout: 20_000 });
-    const heldBefore = Number(/(\d+) claims are held behind these/.exec(
+    await expect(page.getByText(/needs? a BC365 customer number/)).toBeVisible({ timeout: 20_000 });
+    const heldBefore = Number(/(\d+) claims? (?:are|is) held behind these/.exec(
       await page.locator('body').innerText())?.[1] ?? '0');
     expect(heldBefore, 'no claims held — the arranged data did not reproduce the scenario')
       .toBeGreaterThan(0);
@@ -122,14 +145,14 @@ test.describe('batch posting — live', () => {
     // strict-mode violation, and this is the third time in this feature's tests I have hit
     // that. Playwright locators here should assume a phrase appears more than once until
     // proven otherwise.
-    await expect(page.getByText(/claims released/).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/claims? released/).first()).toBeVisible({ timeout: 20_000 });
     // Save disables until dirty again, so a second click cannot re-submit.
     await expect(page.getByRole('button', { name: 'Saved' })).toBeDisabled();
 
     // THE PROOF. Those documents are no longer held, so the queue shrank.
     await page.goto(`${RUN}/insurers`);
     const bodyAfter = await page.locator('body').innerText();
-    const heldAfter = Number(/(\d+) claims are held behind these/.exec(bodyAfter)?.[1] ?? '0');
+    const heldAfter = Number(/(\d+) claims? (?:are|is) held behind these/.exec(bodyAfter)?.[1] ?? '0');
     const cleared = /Every insurer has a BC365 customer number/.test(bodyAfter);
     expect(cleared || heldAfter < heldBefore,
       `held count did not drop (${heldBefore} -> ${heldAfter}) and the queue did not clear`).toBeTruthy();
@@ -138,7 +161,7 @@ test.describe('batch posting — live', () => {
   test('THE GO-LIVE PATH: setting a shop region makes it exportable', async ({ page }) => {
     await page.goto(`${RUN}/shops`);
     const cleared = page.getByText(/Every shop resolves to a vendor account/);
-    const holding = page.getByText(/holding \d+ claims/);
+    const holding = page.getByText(/holding \d+ claims?/);
     await expect(cleared.or(holding).first()).toBeVisible({ timeout: 20_000 });
     if (await cleared.isVisible()) {
       test.skip(true, 'no shop is holding documents in this data set — nothing to repair');
@@ -167,7 +190,7 @@ test.describe('batch posting — live', () => {
 
   test('running a batch produces a result card, then history and detail agree with it', async ({ page }) => {
     await page.goto(RUN);
-    const run = page.getByRole('button', { name: /Run batch — \d+ documents/ });
+    const run = page.getByRole('button', { name: /Run batch — \d+ documents?/ });
     await expect(run).toBeEnabled({ timeout: 20_000 });
 
     // The label states what it will emit; the result card must agree.
@@ -183,7 +206,7 @@ test.describe('batch posting — live', () => {
     // A terminal card: PARTIAL when something was held, COMPLETED when not. Both are
     // successes and the screen must not present either as an error.
     await expect(page.getByText(/^Batch · /).first()).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByText(/documents emitted/).first()).toBeVisible();
+    await expect(page.getByText(/documents? emitted/).first()).toBeVisible();
 
     // History now knows about it, keyed on START TIME — there is no batch number.
     await page.goto(`${RUN}/history`);
@@ -313,7 +336,7 @@ test.describe('batch posting — live', () => {
 
     // And the documents really came back: the preview can offer them again.
     await page.goto(RUN);
-    await expect(page.getByRole('button', { name: /Run batch — \d+ documents/ }))
+    await expect(page.getByRole('button', { name: /Run batch — \d+ documents?/ }))
       .toBeEnabled({ timeout: 20_000 });
   });
 
@@ -323,9 +346,9 @@ test.describe('batch posting — live', () => {
     await page.goto(RUN);
     await Promise.all([
       page.waitForResponse((r) => r.url().includes('/batch-posting/run') && r.request().method() === 'POST', { timeout: 60_000 }),
-      page.getByRole('button', { name: /Run batch — \d+ documents/ }).click(),
+      page.getByRole('button', { name: /Run batch — \d+ documents?/ }).click(),
     ]);
-    await expect(page.getByText(/documents emitted/).first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(/documents? emitted/).first()).toBeVisible({ timeout: 60_000 });
 
     await page.goto(`${RUN}/history`);
     await page.locator('tbody tr[role="button"]').first().click();
