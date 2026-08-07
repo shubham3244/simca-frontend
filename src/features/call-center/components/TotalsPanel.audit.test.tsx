@@ -274,3 +274,41 @@ describe('once audited', () => {
     expect(screen.queryByRole('button', { name: /un-audit/i })).not.toBeInTheDocument();
   });
 });
+
+describe('the legacy "totals are matching" cue', () => {
+  it('appears once the shop total agrees and a shop invoice is on file', async () => {
+    // The exact line the old system showed, and the cue the CSRs were trained on.
+    renderWithProviders(
+      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onGenerate={vi.fn()} onAudit={vi.fn()}
+        hasInvoice hasShopInvoiceDoc />,
+    );
+    const shopCol = within(await screen.findByTestId('shop-invoice-col'));
+    fireEvent.change(shopCol.getByLabelText(/shop amount/i), { target: { value: '100' } });
+
+    expect(await screen.findByText(/totals are matching\. you can now press/i)).toBeInTheDocument();
+  });
+
+  it('stays away while the totals disagree', async () => {
+    renderWithProviders(
+      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onGenerate={vi.fn()} onAudit={vi.fn()}
+        hasInvoice hasShopInvoiceDoc />,
+    );
+    const shopCol = within(await screen.findByTestId('shop-invoice-col'));
+    fireEvent.change(shopCol.getByLabelText(/shop amount/i), { target: { value: '250' } });
+
+    await screen.findByTestId('audit-button');
+    expect(screen.queryByText(/totals are matching/i)).not.toBeInTheDocument();
+  });
+
+  it('stays away when the shop invoice is still missing — it would be telling her to press a button that pops a modal', async () => {
+    renderWithProviders(
+      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onGenerate={vi.fn()} onAudit={vi.fn()}
+        hasInvoice hasShopInvoiceDoc={false} />,
+    );
+    const shopCol = within(await screen.findByTestId('shop-invoice-col'));
+    fireEvent.change(shopCol.getByLabelText(/shop amount/i), { target: { value: '100' } });
+
+    await screen.findByTestId('audit-button');
+    expect(screen.queryByText(/totals are matching/i)).not.toBeInTheDocument();
+  });
+});

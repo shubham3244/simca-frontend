@@ -640,6 +640,18 @@ export function TotalsPanel({
                   </div>
                 ) : (
                   <>
+                    {/*
+                      The legacy green banner, restored. The old system said exactly
+                      this once the two totals agreed, and it is the cue the CSRs were
+                      trained on — it tells them the reconciliation is done and the
+                      next action is the audit, which is otherwise only inferable from
+                      a variance chip several lines up.
+                    */}
+                    {variance.started && variance.matches && hasShopInvoiceDoc && (
+                      <div className="mb-3 rounded-md border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-center text-sm font-semibold text-emerald-800">
+                        Totals are matching. You can now press &ldquo;Invoice audited&rdquo;.
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-center justify-end gap-3">
                       <span className="mr-auto max-w-[58%] text-xs text-muted-foreground">
                         {hasShopInvoiceDoc
