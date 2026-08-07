@@ -59,42 +59,68 @@ beforeEach(() => {
 
 const AUDITED = { at: '2026-07-15T12:08:08.000Z', by: 'mmamulpet@fixnetwork.com' };
 
+/**
+ * Fill the right column until the audit is actually pressable.
+ *
+ * The audit inherited the readiness gate the Generate button used to own — it is
+ * the only commit action now, so the shop's invoice number and amount have to be
+ * keyed before it does anything. The date defaults to today. Every test below that
+ * means to CLICK the button goes through here; the ones that only check what is on
+ * screen deliberately do not.
+ */
+async function keyTheShopInvoice(amount = '112') {
+  const shopCol = within(await screen.findByTestId('shop-invoice-col'));
+  fireEvent.change(shopCol.getByLabelText(/invoice #/i), { target: { value: 'SI-9001' } });
+  fireEvent.change(shopCol.getByLabelText(/shop amount/i), { target: { value: amount } });
+}
+
 describe('the audit button appears only when there is something to audit', () => {
-  it('is absent before an invoice has been generated', async () => {
-    renderWithProviders(
-      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onGenerate={vi.fn()} onAudit={vi.fn()} hasInvoice={false} />,
-    );
-    await screen.findByTestId('shop-invoice-col');
-    expect(screen.queryByTestId('audit-button')).not.toBeInTheDocument();
+  it('appears with NO invoice — the invoice is the audit\'s output, not its entry fee', async () => {
+    /*
+     * This test asserted the opposite until 2026-08-08 ("is absent before an
+     * invoice has been generated"). Akash removed the manual Generate button and
+     * the invoice is issued by the audit, so requiring one first is now backwards.
+     * It was also the precise cause of the confusion in manual testing the day
+     * before: the tester looked for the audit button, found nothing, and nothing
+     * on screen explained that Generate had to come first.
+     */
+    renderWithProviders(<TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onAudit={vi.fn()} />);
+    expect(await screen.findByTestId('audit-button')).toBeInTheDocument();
   });
 
   it('is absent in a read-only view that supplies no onAudit', async () => {
-    renderWithProviders(<TotalsPanel claimIdOrRef="BC-1" refreshKey={0} hasInvoice />);
+    renderWithProviders(<TotalsPanel claimIdOrRef="BC-1" refreshKey={0} />);
     await screen.findByTestId('shop-invoice-col');
     expect(screen.queryByTestId('audit-button')).not.toBeInTheDocument();
   });
 
-  it('appears once an invoice exists, WITHOUT waiting for a shop amount to be keyed', async () => {
+  it('renders WITHOUT waiting for a shop amount, but disabled and saying why', async () => {
     /*
      * The bug this pins. The rest of the right column only renders once
      * `variance.started` — local state, empty on every fresh page load. Hanging the
-     * audit block off that branch would mean an already-invoiced claim reopened the
-     * next morning showed "Enter the shop amount to compare it against the system
-     * total" and no way to audit, with no clue that anything was missing.
+     * audit block off that branch would mean a claim reopened the next morning
+     * showed "Enter the shop amount to compare it against the system total" and no
+     * way to audit, with no clue that anything was missing.
+     *
+     * Disabled rather than hidden, with the reason beside it: the CSR can see the
+     * control exists and what it is waiting for.
      */
-    renderWithProviders(
-      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onGenerate={vi.fn()} onAudit={vi.fn()} hasInvoice />,
-    );
-    expect(await screen.findByTestId('audit-button')).toBeInTheDocument();
+    renderWithProviders(<TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onAudit={vi.fn()} />);
+    expect(await screen.findByTestId('audit-button')).toBeDisabled();
+    expect(screen.getByText(/shop’s invoice number and date/i)).toBeInTheDocument();
+  });
+
+  it('enables once the figures are keyed', async () => {
+    renderWithProviders(<TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onAudit={vi.fn()} />);
+    await keyTheShopInvoice();
+    await waitFor(() => expect(screen.getByTestId('audit-button')).toBeEnabled());
   });
 
   it('warns that an un-audited claim will not reach finance', async () => {
     // Opening the posting entry moved from generate to audit, so an
     // invoiced-but-unaudited claim now sits still. Nobody chases what they do not
     // know has stopped.
-    renderWithProviders(
-      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onGenerate={vi.fn()} onAudit={vi.fn()} hasInvoice />,
-    );
+    renderWithProviders(<TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onAudit={vi.fn()} />);
     expect(await screen.findByText(/will not reach the finance batch/i)).toBeInTheDocument();
   });
 });
@@ -103,9 +129,9 @@ describe('"A shop invoice is required."', () => {
   it('pops the requirement instead of auditing when no copy is on file', async () => {
     const onAudit = vi.fn();
     renderWithProviders(
-      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onGenerate={vi.fn()} onAudit={onAudit}
-        hasInvoice hasShopInvoiceDoc={false} />,
+      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onAudit={onAudit} hasShopInvoiceDoc={false} />,
     );
+    await keyTheShopInvoice();
     fireEvent.click(await screen.findByTestId('audit-button'));
 
     expect(await screen.findByText(/a shop invoice is required/i)).toBeInTheDocument();
@@ -118,9 +144,10 @@ describe('"A shop invoice is required."', () => {
   it('offers a way to the documents card rather than just saying no', async () => {
     const onGoToDocuments = vi.fn();
     renderWithProviders(
-      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onGenerate={vi.fn()} onAudit={vi.fn()}
-        hasInvoice hasShopInvoiceDoc={false} onGoToDocuments={onGoToDocuments} />,
+      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onAudit={vi.fn()}
+        hasShopInvoiceDoc={false} onGoToDocuments={onGoToDocuments} />,
     );
+    await keyTheShopInvoice();
     fireEvent.click(await screen.findByTestId('audit-button'));
     fireEvent.click(await screen.findByRole('button', { name: /go to documents/i }));
     expect(onGoToDocuments).toHaveBeenCalled();
@@ -128,24 +155,26 @@ describe('"A shop invoice is required."', () => {
 
   it('says so up front, before the CSR clicks anything', async () => {
     renderWithProviders(
-      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onGenerate={vi.fn()} onAudit={vi.fn()}
-        hasInvoice hasShopInvoiceDoc={false} />,
+      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onAudit={vi.fn()} hasShopInvoiceDoc={false} />,
     );
+    await keyTheShopInvoice();
     expect(await screen.findByText(/copy of the shop’s invoice is needed/i)).toBeInTheDocument();
   });
 });
 
 describe('the Audit Confirmation modal', () => {
-  function renderReady(onAudit = vi.fn()) {
+  /** Rendered AND keyed — the audit button is disabled until the figures are in. */
+  async function renderReady(onAudit = vi.fn()) {
     renderWithProviders(
-      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onGenerate={vi.fn()} onAudit={onAudit}
-        hasInvoice hasShopInvoiceDoc />,
+      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onAudit={onAudit} hasShopInvoiceDoc />,
     );
+    await keyTheShopInvoice();
+    await waitFor(() => expect(screen.getByTestId('audit-button')).toBeEnabled());
     return onAudit;
   }
 
   it('opens with the legacy wording, and the tick-box clear', async () => {
-    renderReady();
+    await renderReady();
     fireEvent.click(await screen.findByTestId('audit-button'));
 
     expect(await screen.findByText(/audit confirmation/i)).toBeInTheDocument();
@@ -154,7 +183,7 @@ describe('the Audit Confirmation modal', () => {
   });
 
   it('will not confirm until the box is ticked', async () => {
-    const onAudit = renderReady();
+    const onAudit = await renderReady();
     fireEvent.click(await screen.findByTestId('audit-button'));
 
     const submit = await screen.findByTestId('audit-confirm-submit');
@@ -169,7 +198,7 @@ describe('the Audit Confirmation modal', () => {
   it('restates the figures being signed off', async () => {
     // Confirming something you have to scroll behind a dialog to re-read is how a
     // tick-box turns into a reflex.
-    renderReady();
+    await renderReady();
     const shopCol = within(await screen.findByTestId('shop-invoice-col'));
     fireEvent.change(shopCol.getByLabelText(/shop amount/i), { target: { value: '100' } });
     fireEvent.click(screen.getByTestId('audit-button'));
@@ -180,7 +209,7 @@ describe('the Audit Confirmation modal', () => {
   });
 
   it('audits on confirm', async () => {
-    const onAudit = renderReady(vi.fn().mockResolvedValue(undefined));
+    const onAudit = await renderReady(vi.fn().mockResolvedValue(undefined));
     fireEvent.click(await screen.findByTestId('audit-button'));
     fireEvent.click(await screen.findByTestId('audit-confirm-checkbox'));
     fireEvent.click(screen.getByTestId('audit-confirm-submit'));
@@ -191,7 +220,7 @@ describe('the Audit Confirmation modal', () => {
   it('re-clears the tick-box each time it opens', async () => {
     // A modal that reopens pre-ticked lets a cancelled audit be completed by a
     // single stray click.
-    renderReady();
+    await renderReady();
     fireEvent.click(await screen.findByTestId('audit-button'));
     fireEvent.click(await screen.findByTestId('audit-confirm-checkbox'));
     fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }));
@@ -202,7 +231,7 @@ describe('the Audit Confirmation modal', () => {
 
   it('stays open when the audit fails, so the error lands where the CSR is looking', async () => {
     const onAudit = vi.fn().mockRejectedValue(new Error('A shop invoice is required.'));
-    renderReady(onAudit);
+    await renderReady(onAudit);
     fireEvent.click(await screen.findByTestId('audit-button'));
     fireEvent.click(await screen.findByTestId('audit-confirm-checkbox'));
     fireEvent.click(screen.getByTestId('audit-confirm-submit'));
@@ -215,8 +244,8 @@ describe('the Audit Confirmation modal', () => {
 describe('once audited', () => {
   function renderAudited(extra: Record<string, unknown> = {}) {
     renderWithProviders(
-      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onGenerate={vi.fn()} onAudit={vi.fn()}
-        hasInvoice hasShopInvoiceDoc audited={AUDITED} {...extra} />,
+      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onAudit={vi.fn()}
+        hasShopInvoiceDoc audited={AUDITED} {...extra} />,
     );
   }
 
@@ -279,8 +308,8 @@ describe('the legacy "totals are matching" cue', () => {
   it('appears once the shop total agrees and a shop invoice is on file', async () => {
     // The exact line the old system showed, and the cue the CSRs were trained on.
     renderWithProviders(
-      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onGenerate={vi.fn()} onAudit={vi.fn()}
-        hasInvoice hasShopInvoiceDoc />,
+      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onAudit={vi.fn()}
+        hasShopInvoiceDoc />,
     );
     const shopCol = within(await screen.findByTestId('shop-invoice-col'));
     fireEvent.change(shopCol.getByLabelText(/shop amount/i), { target: { value: '100' } });
@@ -290,8 +319,8 @@ describe('the legacy "totals are matching" cue', () => {
 
   it('stays away while the totals disagree', async () => {
     renderWithProviders(
-      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onGenerate={vi.fn()} onAudit={vi.fn()}
-        hasInvoice hasShopInvoiceDoc />,
+      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onAudit={vi.fn()}
+        hasShopInvoiceDoc />,
     );
     const shopCol = within(await screen.findByTestId('shop-invoice-col'));
     fireEvent.change(shopCol.getByLabelText(/shop amount/i), { target: { value: '250' } });
@@ -302,8 +331,8 @@ describe('the legacy "totals are matching" cue', () => {
 
   it('stays away when the shop invoice is still missing — it would be telling her to press a button that pops a modal', async () => {
     renderWithProviders(
-      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onGenerate={vi.fn()} onAudit={vi.fn()}
-        hasInvoice hasShopInvoiceDoc={false} />,
+      <TotalsPanel claimIdOrRef="BC-1" refreshKey={0} onAudit={vi.fn()}
+        hasShopInvoiceDoc={false} />,
     );
     const shopCol = within(await screen.findByTestId('shop-invoice-col'));
     fireEvent.change(shopCol.getByLabelText(/shop amount/i), { target: { value: '100' } });

@@ -49,9 +49,6 @@ interface Props {
   claimIdOrRef: string | null;
   /** Caller bumps this number after every parts mutation to trigger a refetch. */
   refreshKey:   number;
-  /** Fired when the CSR generates the invoice with the variance gate satisfied.
-   *  When omitted the Generate button is hidden (read-only preview). */
-  onGenerate?:  (payload: GenerateInvoicePayload) => Promise<void> | void;
   /** ± dollar variance tolerance. Amanda's $20 short-pay threshold by default;
    *  Akash to confirm fixed-vs-per-insurer. */
   tolerance?:   number;
@@ -61,16 +58,25 @@ interface Props {
   // ── The audit (Sprint 5) ──────────────────────────────────────────────────
   /** Non-null once the claim is audited: the money is frozen server-side. */
   audited?:     AuditState | null;
-  /** True once an invoice exists — you audit an invoice, so the button cannot
-   *  appear before there is one. */
-  hasInvoice?:  boolean;
   /** Does the claim already carry a copy of the shop's invoice (kind
    *  INVOICE_ANNEXURE or SHOP_INVOICE_PROOF)? The BE refuses the audit without
    *  one; knowing here is what lets us say so BEFORE the click instead of
    *  turning a required step into an error message. */
   hasShopInvoiceDoc?: boolean;
-  /** Runs the audit. Omitted = the panel is read-only (insurer/preview views). */
-  onAudit?:     () => Promise<void>;
+  /**
+   * Runs the audit — THE single commit action on this panel.
+   *
+   * It takes the same payload the Generate button used to send, because the audit
+   * now does the whole job: upload the over-tolerance proof, record the shop's
+   * figures, and (server-side) issue the invoice. Akash 2026-08-08 removed the
+   * manual Generate button — "invoice generation should occur automatically
+   * immediately after audit completion" — and it was always redundant anyway: it
+   * could only be pressed when the totals agreed, which is the condition the audit
+   * checks. Two controls, one decision.
+   *
+   * Omitted = the panel is read-only (insurer/preview views).
+   */
+  onAudit?:     (payload: GenerateInvoicePayload) => Promise<void>;
   /** Reverses it. Only supplied for MANAGER/ADMIN — the button does not render
    *  for anyone else, and the BE refuses them anyway. */
   onUnaudit?:   () => Promise<void>;
@@ -105,7 +111,7 @@ function asDeduction(magnitude: number): string {
  *           deductions; the grand line is the final amount due.
  *   RIGHT — "Shop invoice": the CSR keys the shop's actual bill; the panel
  *           reconciles it against the system total with a ±tolerance gate.
- *           Over tolerance → a reason + proof are required before Generate.
+ *           Over tolerance → a reason + proof are required before the audit.
  *
  * The per-category rollup (Glass/Adhesive/…) the old panel showed above
  * "Materials" is removed — the Parts List already carries per-part prices
@@ -114,11 +120,9 @@ function asDeduction(magnitude: number): string {
 export function TotalsPanel({
   claimIdOrRef,
   refreshKey,
-  onGenerate,
   tolerance = DEFAULT_VARIANCE_TOLERANCE,
   reasons = DEFAULT_VARIANCE_REASONS,
   audited = null,
-  hasInvoice = false,
   hasShopInvoiceDoc = false,
   onAudit,
   onUnaudit,
@@ -147,7 +151,6 @@ export function TotalsPanel({
   const [reason, setReason] = useState('');
   const [note,   setNote]   = useState('');
   const [proof,  setProof]  = useState<File | null>(null);
-  const [generating, setGenerating] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // ── Audit ─────────────────────────────────────────────────────────────────
@@ -219,7 +222,7 @@ export function TotalsPanel({
   // invoiceable. `!loading` closes the window right after the last part is
   // removed where a stale preview would still report lines.
   const hasLines = (preview?.lines.length ?? 0) > 0 || (preview?.labour.length ?? 0) > 0;
-  const ready    = variance.started && invOk && reasonOk && hasLines && !loading && !generating;
+  const ready    = variance.started && invOk && reasonOk && hasLines && !loading && !auditing;
 
   // ── Early states (unchanged behaviour) ────────────────────────────────────
   if (!claimIdOrRef) {
@@ -257,11 +260,13 @@ export function TotalsPanel({
     ? 'The shop invoice matches the system total.'
     : `Shop billed ${$(Math.abs(variance.variance)).replace('-', '')} ${variance.variance > 0 ? 'more than' : 'less than'} the system total.`;
 
+  // Names the next missing thing. Reworded off "generate": the audit is the only
+  // commit action now, and it is what produces the invoice.
   let hint: string;
-  if (!hasLines) hint = 'Add at least one part before generating an invoice.';
-  else if (!invOk) hint = 'Add the invoice number and date to continue.';
+  if (!hasLines) hint = 'Add at least one part before auditing.';
+  else if (!invOk) hint = 'Add the shop’s invoice number and date to continue.';
   else if (variance.over && !reasonOk) hint = 'Variance is over tolerance — add a reason and proof to continue.';
-  else hint = variance.matches ? 'Invoice matches — ready to generate.' : 'Ready to generate.';
+  else hint = 'Ready to audit.';
 
   /**
    * "Invoice audited".
@@ -280,29 +285,17 @@ export function TotalsPanel({
     setConfirmOpen(true);
   }
 
-  async function handleConfirmAudit() {
-    if (!onAudit) return;
-    setAuditing(true);
-    try {
-      await onAudit();
-      setConfirmOpen(false);
-    } catch {
-      /*
-       * Swallowed HERE rather than left to the caller. onAudit surfaces the backend's
-       * message as a toast and re-throws so this knows the audit did not happen; if
-       * that rejection escaped it would be an unhandled promise rejection on every
-       * refused audit — the same trap handleGenerate's contract already documents.
-       * The modal stays open with the tick intact, so the toast lands against the
-       * dialog the CSR is looking at instead of a screen that silently reverted.
-       */
-    } finally {
-      setAuditing(false);
-    }
-  }
-
-  async function handleGenerate() {
-    if (!onGenerate || !sys) return;
-    const payload: GenerateInvoicePayload = {
+  /**
+   * Everything the commit needs, in one object.
+   *
+   * Was handleGenerate's local payload; it is the audit's now, unchanged field for
+   * field. Keeping the shape identical is deliberate — the backend still records
+   * the same reconciliation from it, so a rename here would have been churn with a
+   * migration attached.
+   */
+  function buildPayload(): GenerateInvoicePayload | null {
+    if (!sys) return null;
+    return {
       invoiceNumber: invNum.trim(),
       invoiceDate:   invDate,
       shopAmount:    parseFloat(shopAmount) || 0,
@@ -318,11 +311,26 @@ export function TotalsPanel({
       note:          variance.over && reason === 'Other' ? note.trim() : null,
       proof:         variance.over ? proof : null,
     };
-    setGenerating(true);
+  }
+
+  async function handleConfirmAudit() {
+    const payload = buildPayload();
+    if (!onAudit || !payload) return;
+    setAuditing(true);
     try {
-      await onGenerate(payload);
+      await onAudit(payload);
+      setConfirmOpen(false);
+    } catch {
+      /*
+       * Swallowed HERE rather than left to the caller. onAudit surfaces the backend's
+       * message as a toast and re-throws so this knows the audit did not happen; if
+       * that rejection escaped it would be an unhandled promise rejection on every
+       * refused audit — the same trap handleGenerate's contract already documents.
+       * The modal stays open with the tick intact, so the toast lands against the
+       * dialog the CSR is looking at instead of a screen that silently reverted.
+       */
     } finally {
-      setGenerating(false);
+      setAuditing(false);
     }
   }
 
@@ -589,23 +597,6 @@ export function TotalsPanel({
                   </div>
                 )}
 
-                {onGenerate && !audited && (
-                  <div className="mt-4 flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
-                    <span className="mr-auto max-w-[58%] text-xs text-muted-foreground">{hint}</span>
-                    <Button
-                      onClick={handleGenerate}
-                      disabled={!ready}
-                      isLoading={generating}
-                      leftIcon={
-                        <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" />
-                        </svg>
-                      }
-                    >
-                      Generate Invoice
-                    </Button>
-                  </div>
-                )}
               </div>
             )}
 
@@ -616,7 +607,13 @@ export function TotalsPanel({
               tomorrow would otherwise render "Enter the shop amount to compare it
               against the system total" and hide its own audited state.
             */}
-            {onAudit && hasInvoice && (
+            {/*
+              No `hasInvoice` gate any more. It used to hide this whole block until
+              Generate had been pressed, which is why the tester on 2026-08-07 could
+              not find the audit button and nothing on screen said why. The audit
+              issues the invoice now, so an invoice is its OUTPUT, not its entry fee.
+            */}
+            {onAudit && (
               <div className="mt-4 border-t border-border pt-4">
                 {audited ? (
                   <div className="flex flex-wrap items-center gap-3">
@@ -653,14 +650,24 @@ export function TotalsPanel({
                       </div>
                     )}
                     <div className="flex flex-wrap items-center justify-end gap-3">
+                      {/*
+                        `hint` moved here from the Generate button, which owned the
+                        readiness wording until it was removed. It names the next
+                        missing thing — a part, the invoice number and date, a reason
+                        and proof over tolerance — so the disabled state below is
+                        never a mystery.
+                      */}
                       <span className="mr-auto max-w-[58%] text-xs text-muted-foreground">
-                        {hasShopInvoiceDoc
-                          ? 'Check the figures against the shop’s bill, then audit.'
-                          : 'A copy of the shop’s invoice is needed before you can audit.'}
+                        {!ready
+                          ? hint
+                          : hasShopInvoiceDoc
+                            ? 'Check the figures against the shop’s bill, then audit.'
+                            : 'A copy of the shop’s invoice is needed before you can audit.'}
                       </span>
                       <Button
                         data-testid="audit-button"
                         onClick={handleAuditClick}
+                        disabled={!ready}
                         isLoading={auditing}
                         leftIcon={
                           <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

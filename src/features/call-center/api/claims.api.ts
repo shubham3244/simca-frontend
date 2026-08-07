@@ -835,6 +835,15 @@ export interface AuditResult {
   controlNo:       string;
   auditedAt:       string | null;
   auditedByEmail?: string | null;
+  /**
+   * The invoice the audit ISSUED. Optional because unauditInvoice returns the same
+   * shape without one — and because a client on an older build must not break.
+   * Present on audit since 2026-08-08, when the manual Generate button was removed
+   * and the invoice became the audit's output rather than its precondition.
+   */
+  invoiceId?:      string;
+  invoiceNumber?:  string;
+  invoiceTotal?:   number;
 }
 
 // ── Sprint 3 types ─────────────────────────────────────────────────────────

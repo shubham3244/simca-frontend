@@ -1204,9 +1204,6 @@ export function NewClaimPage() {
               )}
               <PartsAndInvoiceTab
                 audited={savedClaim?.audited ?? null}
-                /* An invoice exists once it has a number — the empty shape the
-                   adapter substitutes for a claim with none has ''. */
-                hasInvoice={Boolean(savedClaim?.invoice?.invoiceNumber)}
                 hasShopInvoiceDoc={docStatus.hasShopInvoiceCopy}
                 canUnaudit={role === 'MANAGER' || role === 'ADMIN'}
                 onGoToDocuments={() => {
@@ -2497,8 +2494,6 @@ interface PartsAndInvoiceTabProps {
    *  every parts/labour write returns 409. The UI must padlock rather than let
    *  the CSR discover it by clicking. */
   audited?:        { at: string; by: string | null } | null;
-  /** True once an invoice exists — the audit button needs one to audit. */
-  hasInvoice?:     boolean;
   /** Does the claim already carry a copy of the shop's invoice? */
   hasShopInvoiceDoc?: boolean;
   /** MANAGER/ADMIN only — supplying it renders the Un-audit button. */
@@ -2528,7 +2523,6 @@ export function PartsAndInvoiceTab({
   labour = [],
   onItemsChanged,
   audited = null,
-  hasInvoice = false,
   hasShopInvoiceDoc = false,
   canUnaudit = false,
   onGoToDocuments,
@@ -2557,18 +2551,34 @@ export function PartsAndInvoiceTab({
   // a duplicate document. A different claim/pick is a different File object.
   const uploadedProofRef = useRef<{ file: File; id: string } | null>(null);
 
-  // Generate the system invoice from the claim's parts (BE recomputes totals;
-  // one invoice per claim, number kept on re-generate). Fired by the Totals
-  // panel's "Generate Invoice" once its variance gate is satisfied. The panel
-  // awaits this and clears its own loading state in a finally, so errors are
-  // toasted (not rethrown) to avoid an unhandled rejection.
-  //
-  // Order matters: the shop-invoice reconciliation (short-pay / audit record +
-  // its over-tolerance proof) is persisted BEFORE the status-flipping invoice
-  // generation, so a failure there leaves a clean, retryable state (claim not
-  // yet INVOICED). The SHOP's bill date deliberately does NOT become the system
-  // invoice date (the BE dates the system INV record at generation).
-  const handleGenerateInvoice = async (payload: GenerateInvoicePayload) => {
+  /**
+   * THE AUDIT — now the single commit action, and the only one.
+   *
+   * Akash 2026-08-08 removed the manual Generate Invoice button: "invoice
+   * generation should occur automatically immediately after audit completion".
+   * So this absorbed handleGenerateInvoice. The two were always one decision
+   * wearing two buttons — Generate could only be pressed when the totals agreed,
+   * which is precisely what the audit attests to — and splitting them produced
+   * the state the tester hit on 2026-08-07: an audit button that did not exist
+   * until Generate had been pressed, with nothing on screen saying so.
+   *
+   * ORDER MATTERS, and it is the same order as before minus the middle step:
+   *   1. upload the over-tolerance proof, so step 2 can reference it;
+   *   2. record the shop's figures — the reconciliation the audit attests TO,
+   *      and a hard precondition of step 3;
+   *   3. audit, which server-side issues the invoice, freezes the claim and
+   *      opens the finance posting entry, all in one transaction.
+   *
+   * A failure at 1 or 2 leaves a clean retryable state: nothing is frozen and no
+   * invoice exists, because only step 3 creates either.
+   *
+   * Every precondition is re-checked server-side, so this deliberately does NOT
+   * pre-validate: a stale tab whose figures have moved must be refused by the
+   * backend, not waved through because the browser still believes the totals
+   * matched. The panel's gating exists to make the button honest, not to decide
+   * the outcome. Rethrows so the panel knows the audit did not happen.
+   */
+  const handleAudit = async (payload: GenerateInvoicePayload) => {
     if (!claimIdOrRef) return;
     try {
       // 1. Upload the over-tolerance proof first (if any), re-using a prior
@@ -2588,7 +2598,8 @@ export function PartsAndInvoiceTab({
 
       // 2. Record the shop-invoice reconciliation (one record per claim; the BE
       //    upserts). Empty bill number/date are omitted (the BE date validator
-      //    rejects '').
+      //    rejects ''). The SHOP's bill date deliberately does NOT become the
+      //    system invoice date — the BE dates the INV record at issue.
       await claimsApi.recordShopInvoice(claimIdOrRef, {
         shopInvoiceNumber: payload.invoiceNumber.trim() || undefined,
         shopInvoiceDate:   payload.invoiceDate.trim() || undefined,
@@ -2606,41 +2617,13 @@ export function PartsAndInvoiceTab({
         proofDocumentId,
       });
 
-      // 3. Generate the SYSTEM invoice (commit — flips status to INVOICED).
-      const invoice = await claimsApi.generateInvoice(claimIdOrRef, {});
+      // 3. Audit — issues the invoice, freezes the claim, opens the entry.
+      const result = await claimsApi.auditInvoice(claimIdOrRef);
       toast.success(
-        `Invoice ${invoice.invoiceNumber} — total $${invoice.totalSum.toFixed(2)}`,
+        `Invoice ${result.invoiceNumber ?? ''} audited — the claim is locked and will go to ` +
+        'the next finance batch.',
         { duration: 8000 },
       );
-      void refresh();
-
-      // 4. Best-effort PDF hand-off (invoice is already saved server-side, so a
-      //    download failure must not surface as a generate failure).
-      try {
-        await claimsApi.downloadWorkOrderPdf(claimIdOrRef);
-      } catch {
-        toast.error('Invoice saved, but the PDF download failed — use "Print Claim" to retry.');
-      }
-    } catch (err) {
-      const apiErr = err as ApiErrorResponse | undefined;
-      toast.error(apiErr?.message ?? 'Failed to generate invoice. Please try again.');
-    }
-  };
-
-  /**
-   * Audit the invoice — the explicit sign-off that freezes the claim.
-   *
-   * Every precondition is re-checked server-side, so this deliberately does NOT
-   * pre-validate: a stale tab whose figures have moved must be refused by the
-   * backend, not waved through because the browser still believes the totals
-   * matched. The panel's own gating exists to make the button honest, not to
-   * decide the outcome.
-   */
-  const handleAudit = async () => {
-    if (!claimIdOrRef) return;
-    try {
-      await claimsApi.auditInvoice(claimIdOrRef);
-      toast.success('Invoice audited — the claim is now locked and will go to the next finance batch.', { duration: 8000 });
       await onItemsChanged();
     } catch (err) {
       const apiErr = err as ApiErrorResponse | undefined;
@@ -3066,9 +3049,7 @@ export function PartsAndInvoiceTab({
           key={claimIdOrRef ?? 'unsaved'}
           claimIdOrRef={claimIdOrRef}
           refreshKey={refreshKey}
-          onGenerate={handleGenerateInvoice}
           audited={audited}
-          hasInvoice={hasInvoice}
           hasShopInvoiceDoc={hasShopInvoiceDoc}
           onAudit={handleAudit}
           onUnaudit={canUnaudit ? handleUnaudit : undefined}
