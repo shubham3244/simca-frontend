@@ -398,6 +398,20 @@ export function NewClaimPage() {
   // stays an explicit button because it needs the required fields valid.
   const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved' | 'error' | 'unsaved'>('idle');
   const [autoSavedAt, setAutoSavedAt] = useState<Date | null>(null);
+  /**
+   * WHY the last auto-save failed, in the server's own words.
+   *
+   * The catch below used to be `catch { setAutoSaveState('error') }` — the message
+   * was thrown away, so every rejection looked identical: "Couldn't save changes"
+   * with a Retry that might be pointless. That was survivable while the only
+   * failures were transient (server down, retry works), and stopped being
+   * survivable the moment a PERMANENT one existed: an audited claim refuses a
+   * carrier change with a 409 that explains itself, and the CSR saw none of it.
+   */
+  const [autoSaveError, setAutoSaveError] = useState<string | null>(null);
+  // Last message toasted, so a re-fire on the next keystroke doesn't stack a
+  // fresh toast of the same refusal on top of the one still being read.
+  const lastToastedSaveError = useRef<string | null>(null);
   const lastSavedRef = useRef('');
   const autoSaveTimer = useRef<number | null>(null);
   const autoSaveInFlight = useRef(false);
@@ -743,6 +757,51 @@ export function NewClaimPage() {
     return { customerPayload, claimUpdatableFields };
   };
 
+  // One place to record a success, so a later save can never leave a stale
+  // refusal on screen next to an "Auto-saved" tick.
+  const markSaved = () => {
+    setAutoSaveState('saved');
+    setAutoSavedAt(new Date());
+    setAutoSaveError(null);
+    lastToastedSaveError.current = null;
+  };
+
+  /**
+   * Report a failed save with its REASON, and un-wedge the form if the reason was
+   * a frozen field.
+   *
+   * The wedge, in full: this form auto-saves the entire claim payload. An audited
+   * claim refuses a carrier or deductible change with a 409, and the refused value
+   * stays sitting in the input — so the NEXT edit to any other field ships it
+   * again and is refused for the same reason. The CSR ends up unable to save an
+   * internal note because they once opened the carrier dropdown, with a Retry
+   * button that can never succeed. On an audited claim those fields cannot
+   * legitimately differ from the server, so put them back: the rest of the form
+   * saves again immediately and the toast explains what was dropped. The inputs
+   * are also disabled now (amountsFrozen) — this is the backstop for the claim
+   * audited in another tab, or by someone else, while this form was open.
+   */
+  const reportSaveFailure = (err: unknown) => {
+    // apiClient rejects with the parsed BODY — a plain { statusCode, error,
+    // message } object, NOT an Error instance. `err instanceof Error` is false
+    // for every API failure here, so it would swallow exactly the messages this
+    // exists to surface. Same cast as the rest of the page.
+    const apiErr = err as ApiErrorResponse | undefined;
+    const message = apiErr?.message ?? 'Couldn’t save changes.';
+    setAutoSaveState('error');
+    setAutoSaveError(message);
+    if (lastToastedSaveError.current !== message) {
+      lastToastedSaveError.current = message;
+      toast.error(message, { duration: 10_000 });
+    }
+
+    const claim = savedClaimRef.current;
+    if (claim?.audited) {
+      setValue('carrier', claim.carrier ?? '');
+      setValue('deductible', claim.deductible == null ? '' : String(claim.deductible));
+    }
+  };
+
   // Persist customer + claim. `silent` is the auto-save path (no toast). The
   // claim controlNo is passed as the customer-update audit context so
   // customer-block edits surface in the View Logs timeline.
@@ -757,8 +816,7 @@ export function NewClaimPage() {
       // Baseline to what we SENT (not getValues() post-await) so edits typed
       // during the round-trip aren't mistaken for already-saved.
       lastSavedRef.current = JSON.stringify(values);
-      setAutoSaveState('saved');
-      setAutoSavedAt(new Date());
+      markSaved();
       // Changing the carrier re-applies the pricing rule server-side (re-prices
       // the added parts unless the Work Order is already sent). Surface it so the
       // CSR knows the new rule took effect — even on an auto-save, which is
@@ -796,8 +854,7 @@ export function NewClaimPage() {
     savedClaimRef.current = claim;
     setSavedClaim(claim);
     lastSavedRef.current = JSON.stringify(values);
-    setAutoSaveState('saved');
-    setAutoSavedAt(new Date());
+    markSaved();
     if (!silent) toast.success(`Saved — ${claim.controlNo}`);
   };
 
@@ -808,9 +865,7 @@ export function NewClaimPage() {
     try {
       await persist(values, false);
     } catch (err) {
-      setAutoSaveState('error');
-      const message = (err as { message?: string })?.message ?? 'Failed to save claim';
-      toast.error(message);
+      reportSaveFailure(err);
     } finally {
       autoSaveInFlight.current = false;
       if (autoSavePending.current) {
@@ -832,7 +887,13 @@ export function NewClaimPage() {
       if (!savedClaimRef.current.customer.id) return;
       if (JSON.stringify(getValues()) === lastSavedRef.current) {
         // Reverted back to the saved state — clear any stale "unsaved"/"error" pill.
-        if (autoSaveState === 'error' || autoSaveState === 'unsaved') setAutoSaveState('saved');
+        // Not markSaved(): nothing was written, so the "Auto-saved HH:MM" stamp
+        // must keep pointing at the real last write.
+        if (autoSaveState === 'error' || autoSaveState === 'unsaved') {
+          setAutoSaveState('saved');
+          setAutoSaveError(null);
+          lastToastedSaveError.current = null;
+        }
         return;
       }
     } else if (!saveChecklist(getValues()).every((f) => f.done)) {
@@ -854,8 +915,8 @@ export function NewClaimPage() {
       if (savedClaimRef.current && JSON.stringify(getValues()) === lastSavedRef.current) return;
       setAutoSaveState('saving');
       await persist(getValues(), true);
-    } catch {
-      setAutoSaveState('error');
+    } catch (err) {
+      reportSaveFailure(err);
     } finally {
       autoSaveInFlight.current = false;
       if (autoSavePending.current) {
@@ -1076,6 +1137,7 @@ export function NewClaimPage() {
                 errors={errors}
                 control={control}
                 lockCreationFields={isSaved}
+                amountsFrozen={Boolean(savedClaim?.audited)}
               />
               <CustomerInformationSection
                 register={register}
@@ -1198,6 +1260,7 @@ export function NewClaimPage() {
         isSaved={isSaved}
         autoSaveState={autoSaveState}
         autoSavedAt={autoSavedAt}
+        autoSaveError={autoSaveError}
       />
 
       <ClaimLogsModal
@@ -1424,6 +1487,7 @@ export function ClaimInformationSection({
   errors,
   control,
   lockCreationFields,
+  amountsFrozen = false,
 }: RegisterProps & {
   trigger:            UseFormTrigger<NewClaimFormValues>;
   watch:              UseFormWatch<NewClaimFormValues>;
@@ -1435,7 +1499,21 @@ export function ClaimInformationSection({
    *  rejects it) so the UI must prevent edits to keep state honest. (The
    *  Workshop/Shop field, also creation-only, now lives in WorkshopSection.) */
   lockCreationFields: boolean;
+  /**
+   * The claim has been audited, so the money is frozen server-side: PATCH /claims
+   * refuses a change to carrier, deductible or status (audit-freeze.ts,
+   * FROZEN_CLAIM_FIELDS). Read-only rather than "let them try", for a reason
+   * beyond politeness: this form AUTO-SAVES the whole payload, so one refused
+   * carrier change WEDGES it — the rejected value stays in the input, every later
+   * edit ships it again, and the CSR loses the ability to save an internal note
+   * because they once touched the carrier. Optional so the field-level tests that
+   * render this section keep compiling.
+   */
+  amountsFrozen?: boolean;
 }) {
+  const frozenHint =
+    'This claim has been audited — this figure is locked. ' +
+    'A manager can un-audit the claim if it needs to change.';
   // Soft, non-blocking per-carrier format check (Maheshwar's carrier regexes,
   // 2026-07). Each insurer issues policy numbers in its own shape, so the number
   // is validated against the SELECTED carrier. This must NEVER block save —
@@ -1464,6 +1542,19 @@ export function ClaimInformationSection({
           so a draft form doesn't show a placeholder that looks like a bug. */}
       {controlNo && <ReadOnlyField label="Control Number" value={controlNo} />}
 
+      {/* Says WHY the two fields below are greyed out. A disabled input with the
+          explanation hidden in a hover tooltip reads as a broken form — the same
+          reason the shop-invoice gate is a modal and not a dead button. */}
+      {amountsFrozen && (
+        <p
+          data-testid="claim-frozen-notice"
+          className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+        >
+          This claim has been audited — the carrier and deductible are locked. A
+          manager can un-audit it from the Parts &amp; Invoice tab if they need to change.
+        </p>
+      )}
+
       <FieldGroup>
         <Select
           label="Source"
@@ -1481,6 +1572,8 @@ export function ClaimInformationSection({
           label="Carrier/Insurance Company"
           required
           autoFocus={!lockCreationFields}
+          disabled={amountsFrozen}
+          title={amountsFrozen ? frozenHint : undefined}
           error={errors.carrier?.message}
           {...register('carrier', { required: 'Carrier is required' })}
         >
@@ -1533,6 +1626,8 @@ export function ClaimInformationSection({
           type="number"
           placeholder="500"
           leftIcon={<span className="text-muted-foreground">$</span>}
+          disabled={amountsFrozen}
+          title={amountsFrozen ? frozenHint : undefined}
           error={errors.deductible?.message}
           {...register('deductible', {
             min: { value: 0, message: 'Deductible must be 0 or greater' },
@@ -2707,11 +2802,22 @@ export function PartsAndInvoiceTab({
             category === 'DEDUCTIBLE_BUY_BACK' ||
             category === 'LABOUR' ||
             category === 'REBATE';
+          /*
+           * THE FREEZE GATES EVERY CATEGORY. `needsClaimOnly` exists to skip the
+           * VEHICLE requirements for lines that need no catalog lookup — it is not
+           * a licence to skip the audit freeze. Folding the freeze into
+           * canAddParts alone (which only ever gates PART/CALIBRATION here) left
+           * Add Custom Part and Add Deductible Buy Back live on an audited claim,
+           * plus AU's labour and rebate: the modal opened, the CSR priced a line,
+           * and only the POST came back 409. Caught in manual testing 2026-08-07 —
+           * the backend refused it correctly (claims.service addPart/addLabour), so
+           * this was a UI that lied, not a hole in the freeze.
+           */
           const disabled =
-            (!canAddParts && (category === 'PART' || category === 'CALIBRATION')) ||
-            (needsClaimOnly && !claimIdOrRef);
+            frozen ||
+            (needsClaimOnly ? !claimIdOrRef : !canAddParts);
           const reason =
-            needsClaimOnly && !claimIdOrRef
+            !frozen && needsClaimOnly && !claimIdOrRef
               ? 'Save the claim before adding parts'
               : gateReason;
           return (
@@ -2984,6 +3090,7 @@ function FormFooter({
   isSaved,
   autoSaveState,
   autoSavedAt,
+  autoSaveError,
 }: {
   onCancel: () => void;
   onRetry: () => void;
@@ -2991,12 +3098,21 @@ function FormFooter({
   isSaved: boolean;
   autoSaveState: 'idle' | 'saving' | 'saved' | 'error' | 'unsaved';
   autoSavedAt: Date | null;
+  /** The server's reason for the last failure — shown instead of the generic
+   *  "Couldn't save changes" whenever we have one. */
+  autoSaveError?: string | null;
 }) {
   return (
     <div className="sticky bottom-0 -mx-6 mt-2 flex items-center justify-between gap-3 border-t border-border bg-background px-6 py-4 shadow-[0_-6px_16px_-8px_rgba(15,23,42,0.12)] print:hidden">
       {/* Left: auto-save status (only once the claim exists). */}
       <div className="min-h-[1.25rem] text-sm">
-        <AutoSaveStatus state={autoSaveState} savedAt={autoSavedAt} isSaved={isSaved} onRetry={onRetry} />
+        <AutoSaveStatus
+          state={autoSaveState}
+          savedAt={autoSavedAt}
+          isSaved={isSaved}
+          onRetry={onRetry}
+          error={autoSaveError}
+        />
       </div>
       {/* Right: the first explicit save (pre-create) and discard/cancel. */}
       <div className="flex gap-3">
@@ -3028,11 +3144,13 @@ function AutoSaveStatus({
   savedAt,
   isSaved,
   onRetry,
+  error,
 }: {
   state: 'idle' | 'saving' | 'saved' | 'error' | 'unsaved';
   savedAt: Date | null;
   isSaved: boolean;
   onRetry: () => void;
+  error?: string | null;
 }) {
   if (state === 'unsaved') {
     return (
@@ -3061,8 +3179,14 @@ function AutoSaveStatus({
         <svg className="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
           <path fillRule="evenodd" d="M10 2a8 8 0 100 16 8 8 0 000-16zM9 6h2v5H9V6zm0 7h2v2H9v-2z" clipRule="evenodd" />
         </svg>
-        Couldn’t save changes
-        <button type="button" onClick={onRetry} className="font-semibold underline underline-offset-2">
+        {/* The server's reason, truncated to keep the sticky footer one line
+            high — the full text is in the tooltip and in the toast. A refusal
+            with no reason is what sent the tester looking for a bug in the
+            upload, so the generic wording is the fallback, not the default. */}
+        <span className="max-w-[42rem] truncate" title={error ?? undefined}>
+          {error ?? 'Couldn’t save changes'}
+        </span>
+        <button type="button" onClick={onRetry} className="shrink-0 font-semibold underline underline-offset-2">
           Retry
         </button>
       </span>
