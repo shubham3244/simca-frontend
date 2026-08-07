@@ -46,16 +46,37 @@ function toCauses(digest: DigestGroup[]) {
     .sort((a, b) => b.maxRunCount - a.maxRunCount || b.count - a.count);
 }
 
-function warnCountOf(digest: DigestGroup[]): number {
-  // Documents, not causes — and de-duplicated, because one document can carry two
-  // warnings and would otherwise be counted twice in a figure the operator reads as
-  // "how many documents".
-  const seen = new Set<string>();
+export function warnCountOf(digest: DigestGroup[]): number {
+  /*
+   * Documents that EXPORTED carrying a warning.
+   *
+   * Three qualifications, each of which was wrong in a visible way:
+   *
+   * 1. Documents, not causes — one document can carry two warnings and would
+   *    otherwise be counted twice in a figure the operator reads as "how many
+   *    documents".
+   * 2. Not the held-back ones. A document can be EXCLUDED by one finding and
+   *    WARNed by another — PLACEHOLDER_ACCOUNT warns on almost everything at the
+   *    moment — so counting every WARN document produced "3 of the 1 exported
+   *    documents carry a warning", and on the current pool would claim two
+   *    documents "export anyway" out of a run that exports nothing. The sentence
+   *    this feeds promises no action is needed, which is true only of a document
+   *    that actually went out; a held one needs the exact opposite.
+   * 3. Derived from the digest alone, with no new field from the server: severity
+   *    is 'EXCLUDE' | 'WARN', so the held set is exactly the union of the EXCLUDE
+   *    groups' documentNos.
+   */
+  const held = new Set<string>();
+  for (const g of digest) {
+    if (g.severity !== 'EXCLUDE') continue;
+    for (const no of g.documentNos) held.add(no);
+  }
+  const warned = new Set<string>();
   for (const g of digest) {
     if (g.severity !== 'WARN') continue;
-    for (const no of g.documentNos) seen.add(no);
+    for (const no of g.documentNos) if (!held.has(no)) warned.add(no);
   }
-  return seen.size;
+  return warned.size;
 }
 
 function toPreview(s: RunSummary, previewedAt: string, lastRunAt: string | null): RunPreview {

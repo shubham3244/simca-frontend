@@ -232,10 +232,14 @@ function WarnLine({ count, of, onOpenQueue }: { count: number; of?: number; onOp
       <IcFlag className="mr-2 shrink-0 text-bp-muted-2" />
       <span>
         <b className="text-bp-ink-2">
-          {/* Singular at n=1. "1 documents carry a warning" is the same n=1 copy bug
-              that shipped 25 times across these screens, and a preview holding a
-              single document is the ORDINARY case on a quiet day, not an edge one. */}
-          {count}{of ? ` of the ${of} exported documents` : count === 1 ? ' document' : ' documents'}
+          {/* Singular at n=1 — on BOTH counts. "1 documents carry a warning" is the
+              same n=1 copy bug that shipped 25 times across these screens, and a
+              preview holding a single document is the ORDINARY case on a quiet day,
+              not an edge one; "1 of the 1 exported documents" is that same bug in
+              the denominator, which only became reachable once the numerator
+              stopped counting held-back documents. */}
+          {count}{of ? ` of the ${of} exported document${of === 1 ? '' : 's'}`
+                    : count === 1 ? ' document' : ' documents'}
           {count === 1 ? ' carries' : ' carry'} a warning
         </b>{' '}
         — {count === 1 ? 'it exports' : 'they export'}{of ? 'ed' : ''} anyway and need{count === 1 ? 's' : ''} no action.{' '}
