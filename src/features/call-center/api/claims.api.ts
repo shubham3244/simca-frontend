@@ -287,7 +287,32 @@ function adaptClaimDetail(be: BeClaimDetail): ClaimDetail {
   };
 }
 
+/** A carrier the claim form may offer — the Insurer table's own name and key. */
+export interface SelectableCarrier {
+  code: string;
+  name: string;
+}
+
 export const claimsApi = {
+  /**
+   * The carriers a CSR may pick, from the Insurer table rather than a hardcoded list.
+   *
+   * The list used to be eleven names in the component, four of which (State Farm,
+   * Geico, Progressive, Liberty Mutual) matched no Insurer row. Picking one produced
+   * a claim with no insurerId: it priced off the shop's own rule instead of the
+   * carrier's, and was then held out of every finance batch with
+   * MISSING_CARRIER_ACCOUNT — which nobody sees until the batch runs, days later.
+   * Sourcing the options from the table makes that unreachable.
+   *
+   * Only `code` and `name` come back. The Insurer row also holds
+   * financeCustomerNumber and the billing contacts, which is why this is its own
+   * endpoint rather than the ADMIN list with the guard relaxed.
+   */
+  async selectableCarriers(): Promise<SelectableCarrier[]> {
+    const env = await apiClient.get<Envelope<{ items: SelectableCarrier[] }>>('/insurers/selectable');
+    return env.data.items;
+  },
+
   async list(params: ListClaimsParams = {}): Promise<PaginatedClaims> {
     const env = await apiClient.get<Envelope<PaginatedClaims>>(
       `/claims${buildQuery(params)}`,

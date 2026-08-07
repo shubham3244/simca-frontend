@@ -121,6 +121,9 @@ function InfoHarness({ amountsFrozen }: { amountsFrozen: boolean }) {
       control={control}
       lockCreationFields
       amountsFrozen={amountsFrozen}
+      // The section takes its carrier options as a prop now (from the Insurer
+      // table), so a frozen/unfrozen assertion still needs something in the list.
+      carriers={[{ code: 'ALLSTATE', name: 'Allstate' }]}
     />
   );
 }

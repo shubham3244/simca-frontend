@@ -14,6 +14,12 @@ vi.mock('../api/vehicles.api', () => ({
 vi.mock('../api/shops.api', () => ({ shopsApi: { list: vi.fn().mockResolvedValue([]) } }));
 vi.mock('../api/claims.api', () => ({
   claimsApi: {
+    // The claim form reads its carrier options from the Insurer table now,
+    // so every test that renders the page has to answer this call.
+    selectableCarriers: vi.fn().mockResolvedValue([
+      { code: 'BCAA INSURANCE', name: 'BCAA Insurance' },
+      { code: 'ALLSTATE',       name: 'Allstate' },
+    ]),
     findOne: vi.fn(), create: vi.fn(), update: vi.fn(), abort: vi.fn(),
     printWorkOrderPdf: vi.fn(), removePart: vi.fn(),
   },

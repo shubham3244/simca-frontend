@@ -10,6 +10,18 @@ import { ClaimInformationSection, defaultValues } from './NewClaimPage';
  * defaultValues so we assert the wire-up without driving the calendar popover —
  * the helper's branch logic is unit-tested in policyDateValidators.test.ts.
  */
+/**
+ * The section reads its carrier options from the Insurer table via props now, so a
+ * test that selects a carrier has to supply it. Previously the list was hardcoded
+ * inside the component and every test got it for free — which is exactly how four
+ * carriers that no Insurer row backed stayed in the dropdown unnoticed.
+ */
+const CARRIERS = [
+  { code: 'BCAA INSURANCE', name: 'BCAA Insurance' },
+  { code: 'ALLSTATE',       name: 'Allstate' },
+  { code: 'STRATFORD',      name: 'Stratford' },
+];
+
 function Harness({ overrides }: { overrides?: Partial<ReturnType<typeof defaultValues>> }) {
   const {
     register,
@@ -21,6 +33,7 @@ function Harness({ overrides }: { overrides?: Partial<ReturnType<typeof defaultV
 
   return (
     <ClaimInformationSection
+      carriers={CARRIERS}
       controlNo={undefined}
       register={register}
       trigger={trigger}

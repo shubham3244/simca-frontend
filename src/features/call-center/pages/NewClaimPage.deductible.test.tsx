@@ -11,6 +11,18 @@ import { ClaimInformationSection, defaultValues } from './NewClaimPage';
  * error surfaces in the UI, and does so the moment the CSR leaves the field
  * (even before the required fields / autosave gate).
  */
+/**
+ * The section reads its carrier options from the Insurer table via props now, so a
+ * test that selects a carrier has to supply it. Previously the list was hardcoded
+ * inside the component and every test got it for free — which is exactly how four
+ * carriers that no Insurer row backed stayed in the dropdown unnoticed.
+ */
+const CARRIERS = [
+  { code: 'BCAA INSURANCE', name: 'BCAA Insurance' },
+  { code: 'ALLSTATE',       name: 'Allstate' },
+  { code: 'STRATFORD',      name: 'Stratford' },
+];
+
 function Harness() {
   const {
     register,
@@ -22,6 +34,7 @@ function Harness() {
 
   return (
     <ClaimInformationSection
+      carriers={CARRIERS}
       controlNo={undefined}
       register={register}
       trigger={trigger}

@@ -12,6 +12,18 @@ import { ClaimInformationSection, defaultValues } from './NewClaimPage';
  * a mismatch, clears when corrected, and stays silent for carriers we have no
  * rule for.
  */
+/**
+ * The section reads its carrier options from the Insurer table via props now, so a
+ * test that selects a carrier has to supply it. Previously the list was hardcoded
+ * inside the component and every test got it for free — which is exactly how four
+ * carriers that no Insurer row backed stayed in the dropdown unnoticed.
+ */
+const CARRIERS = [
+  { code: 'BCAA INSURANCE', name: 'BCAA Insurance' },
+  { code: 'ALLSTATE',       name: 'Allstate' },
+  { code: 'STRATFORD',      name: 'Stratford' },
+];
+
 function Harness() {
   const {
     register,
@@ -23,6 +35,7 @@ function Harness() {
 
   return (
     <ClaimInformationSection
+      carriers={CARRIERS}
       controlNo={undefined}
       register={register}
       trigger={trigger}
@@ -73,9 +86,18 @@ describe('New Claim — per-carrier policy number format (FE)', () => {
     const user = userEvent.setup();
     renderWithProviders(<Harness />);
 
+    /*
+     * Was 'State Farm', which is no longer selectable: the dropdown reads the
+     * Insurer table now and State Farm has no row — it was one of the four the
+     * hardcoded list offered and the finance batch could never process.
+     *
+     * Allstate keeps the test honest for the same reason State Farm did: it is a
+     * real, selectable carrier with NO entry in CARRIER_POLICY_RULES, so an
+     * unrecognised policy-number format must pass unflagged.
+     */
     await user.selectOptions(
       screen.getByLabelText(/carrier\/insurance company/i),
-      'State Farm',
+      'Allstate',
     );
     await user.type(screen.getByLabelText(/policy number/i), 'anything-goes');
 

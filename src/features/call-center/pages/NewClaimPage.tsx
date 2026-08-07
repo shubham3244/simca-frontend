@@ -34,6 +34,7 @@ import {
   type CountryCode,
 } from '../../../lib/locations';
 import { claimsApi } from '../api/claims.api';
+import type { SelectableCarrier } from '../api/claims.api';
 import { customersApi } from '../api/customers.api';
 import { shopsApi, type ShopSummary, type NearbyShopsResult } from '../api/shops.api';
 import {
@@ -160,22 +161,55 @@ function sendChecklist(v: NewClaimFormValues, hasBillableLine: boolean): Checkli
   ];
 }
 
-const CARRIERS = [
-  // Pre-existing options (Allstate backs the demo pricing chain — keep it).
-  'State Farm',
-  'Geico',
-  'Allstate',
-  'Progressive',
-  'Liberty Mutual',
-  // Canadian carriers with defined policy-number formats (Maheshwar 2026-07) —
-  // selecting one enables the per-carrier policy-number format check.
-  'BCAA Insurance',
-  'CAA - SK & MB',
-  'HD Mutual Insurance',
-  'Heartland Insurance',
-  'Peel Mutual Insurance',
-  'Stratford',
-];
+/**
+ * The carrier list comes from the INSURER TABLE now, not from here.
+ *
+ * It was eleven hardcoded names, and four of them — State Farm, Geico,
+ * Progressive, Liberty Mutual — matched no Insurer row. A CSR could pick one and
+ * the claim would look perfectly normal: it just quietly had no insurerId, so it
+ * priced off the shop's own rule rather than the carrier's, and every finance
+ * batch then held it back with MISSING_CARRIER_ACCOUNT. Nobody finds out until
+ * the batch runs, days later, and the claim on screen still looks fine.
+ *
+ * Two of the five documents in the run on 2026-08-08 were held for exactly that
+ * reason. The fix is not to seed the four missing carriers — it is to stop
+ * offering options the system cannot process, which is what `useCarriers` below
+ * does by reading the table that resolveInsurerId matches against.
+ *
+ * The option VALUE stays the display name, not the code, because that is what
+ * Claim.carrier stores, what the BE normalises to find the Insurer, and what the
+ * per-carrier policy-number check keys on (Maheshwar 2026-07). Sending the code
+ * would have silently broken that check.
+ */
+
+/**
+ * Load the selectable carriers once.
+ *
+ * A FAILURE HERE IS VISIBLE, not silent. Falling back to the old hardcoded list
+ * would reintroduce the exact options this removes; an empty dropdown with no
+ * explanation would leave a CSR unable to file a claim and unable to say why. So
+ * the state is reported and the field says which of the three it is in.
+ */
+function useCarriers(): {
+  carriers: SelectableCarrier[];
+  state: 'loading' | 'ready' | 'error';
+  reload: () => void;
+} {
+  const [carriers, setCarriers] = useState<SelectableCarrier[]>([]);
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setState('loading');
+    claimsApi.selectableCarriers()
+      .then((rows) => { if (!cancelled) { setCarriers(rows); setState('ready'); } })
+      .catch(() => { if (!cancelled) setState('error'); });
+    return () => { cancelled = true; };
+  }, [attempt]);
+
+  return { carriers, state, reload: () => setAttempt((n) => n + 1) };
+}
 const CAUSES = [
   'Road Debris',
   'Vandalism',
@@ -324,6 +358,9 @@ export function NewClaimPage() {
   // Outstanding-required documents, reported up by DocumentsSection. Drives the
   // top-of-tab nudge on Parts & Invoice so the mandatory shop invoice isn't
   // missed (it lives lower on the same tab — never behind a separate tab).
+  // Carriers come from the Insurer table so the form cannot offer one the finance
+  // batch will later refuse — see useCarriers.
+  const { carriers, state: carrierState, reload: reloadCarriers } = useCarriers();
   const [docStatus, setDocStatus] = useState<{
     count: number; needsInvoice: boolean; needsCalibration: boolean; hasShopInvoiceCopy: boolean;
   }>({ count: 0, needsInvoice: false, needsCalibration: false, hasShopInvoiceCopy: false });
@@ -1137,6 +1174,9 @@ export function NewClaimPage() {
                 control={control}
                 lockCreationFields={isSaved}
                 amountsFrozen={Boolean(savedClaim?.audited)}
+                carriers={carriers}
+                carrierState={carrierState}
+                onReloadCarriers={reloadCarriers}
               />
               <CustomerInformationSection
                 register={register}
@@ -1484,6 +1524,9 @@ export function ClaimInformationSection({
   control,
   lockCreationFields,
   amountsFrozen = false,
+  carriers = [],
+  carrierState = 'ready',
+  onReloadCarriers = () => {},
 }: RegisterProps & {
   trigger:            UseFormTrigger<NewClaimFormValues>;
   watch:              UseFormWatch<NewClaimFormValues>;
@@ -1506,7 +1549,15 @@ export function ClaimInformationSection({
    * render this section keep compiling.
    */
   amountsFrozen?: boolean;
+  /** Active carriers from the Insurer table. Defaulted so the field-level tests
+   *  that render this section keep compiling and simply show an empty list. */
+  carriers?: SelectableCarrier[];
+  carrierState?: 'loading' | 'ready' | 'error';
+  onReloadCarriers?: () => void;
 }) {
+  // The claim's saved carrier, so a value not in the list is still offered rather
+  // than silently blanked (see the option below).
+  const carrierValue = watch('carrier');
   const frozenHint =
     'This claim has been audited — this figure is locked. ' +
     'A manager can un-audit the claim if it needs to change.';
@@ -1564,22 +1615,51 @@ export function ClaimInformationSection({
           <option value="WORKSHOP">Workshop</option>
           <option value="API">API</option>
         </Select>
-        <Select
-          label="Carrier/Insurance Company"
-          required
-          autoFocus={!lockCreationFields}
-          disabled={amountsFrozen}
-          title={amountsFrozen ? frozenHint : undefined}
-          error={errors.carrier?.message}
-          {...register('carrier', { required: 'Carrier is required' })}
-        >
-          <option value="">Select carrier...</option>
-          {CARRIERS.map((c) => (
-            <option key={c} value={c}>
-              {c}
+        <div className="flex flex-col gap-1">
+          <Select
+            label="Carrier/Insurance Company"
+            required
+            autoFocus={!lockCreationFields}
+            // Disabled while loading as well as when frozen: an empty list that
+            // looks pickable is how a CSR concludes there are no carriers.
+            disabled={amountsFrozen || carrierState === 'loading'}
+            title={amountsFrozen ? frozenHint : undefined}
+            error={errors.carrier?.message}
+            {...register('carrier', { required: 'Carrier is required' })}
+          >
+            <option value="">
+              {carrierState === 'loading' ? 'Loading carriers…'
+                : carrierState === 'error' ? 'Carriers unavailable'
+                : 'Select carrier...'}
             </option>
-          ))}
-        </Select>
+            {/*
+              The claim's SAVED carrier is always offered, even if it is not in the
+              list — a carrier since deactivated, or one from before this list was
+              table-driven. Without this, opening such a claim would silently blank
+              its carrier and the next auto-save would wipe a real value.
+            */}
+            {carrierValue && !carriers.some((c) => c.name === carrierValue) && (
+              <option value={carrierValue}>{carrierValue}</option>
+            )}
+            {carriers.map((c) => (
+              <option key={c.code} value={c.name}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+          {carrierState === 'error' && (
+            <p className="text-sm text-destructive">
+              Could not load the carrier list.{' '}
+              <button
+                type="button"
+                onClick={onReloadCarriers}
+                className="font-semibold underline underline-offset-2"
+              >
+                Retry
+              </button>
+            </p>
+          )}
+        </div>
       </FieldGroup>
 
       <FieldGroup label="Policy & coverage">
