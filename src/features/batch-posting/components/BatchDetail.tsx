@@ -389,10 +389,9 @@ function MarkUploadedDialog({
           <h3 className="m-0 text-[16px] font-bold text-bp-navy">Mark this batch uploaded to BC365?</h3>
           <p className="m-0 mt-[3px] text-[12.5px] leading-[1.55] text-bp-muted" id="upConseq">
             This records that the files have been imported. <b>It cannot be undone.</b> You will
-            no longer be able to void this batch, its{' '}
-            <b>{plural(batch.itemCount, 'document', 'documents')}</b> can never be re-exported,
-            and any correction after this has to be a credit memo in BC365 — which is out of
-            scope for v1.
+            no longer be able to void this batch, and its{' '}
+            <b>{plural(batch.itemCount, 'document', 'documents')}</b> can never be re-exported.
+            Corrections after this happen in BC365.
           </p>
         </div>
       </div>

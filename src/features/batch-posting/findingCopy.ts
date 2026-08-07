@@ -92,7 +92,7 @@ export const FINDING_COPY: Record<string, FindingCopyEntry> = {
   },
   INACTIVE_GL: {
     title:  'Posts to an inactive G/L account',
-    hint:   'no repair surface — a G/L mapping editor is out of scope for v1',
+    hint:   'not repairable here — ask finance to activate the account',
     action: 'copy',
   },
 
@@ -107,7 +107,7 @@ export const FINDING_COPY: Record<string, FindingCopyEntry> = {
   },
   EXCEPTION_LINE: {
     title: 'A line posted to the EXCEPTION account',
-    hint:  'nothing is lost and the document still balances, but a line did not resolve to a mapping',
+    hint:  'the document still balances, but a line did not resolve to a mapping',
   },
   NO_TAX_LINE: {
     title: 'No tax line where the region expects one',

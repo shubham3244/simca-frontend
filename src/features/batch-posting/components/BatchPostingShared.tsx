@@ -173,23 +173,25 @@ export function Banner({
 /**
  * The irreversibility note, in ONE place.
  *
- * Rendered wherever void is offered — the run result card and batch detail — and it
- * carries four facts that have to travel together: documents return to the pool · the
- * batch stays in history with the reason and nothing is deleted · this works only until
- * someone marks it uploaded · after that a credit memo is the only correction.
+ * Rendered wherever void is offered — the run result card and batch detail. Two
+ * facts, both of which change what the operator does next: voiding puts the
+ * documents back, and it stops working once the batch is marked uploaded.
  *
- * A component rather than a string constant because two copies would eventually disagree
- * about the third fact, which is the one that decides whether an operator can still undo
- * what they just did.
+ * CUT BACK 2026-08-08 from four sentences to one. Akash: "whatever text you think
+ * is AI written here, just get rid of it." The old version explained that nothing
+ * is deleted, that the batch stays in history marked VOIDED, and that the only
+ * correction afterwards is "a credit memo, which is out of scope for v1" — a
+ * roadmap note addressed to a developer, printed in a finance operator's UI.
+ *
+ * A component rather than a string constant because two copies would eventually
+ * disagree about the second fact, which is the one that decides whether an
+ * operator can still undo what they just did.
  */
 export function RevNote() {
   return (
     <>
-      <b>Wrong? Void it — every document goes back to the pool and is re-exported by the next run.</b>{' '}
-      The batch stays in history marked VOIDED with your reason recorded; nothing is deleted.
-      This works right up until someone marks the batch uploaded to BC365 — after that it
-      can’t be undone from SIMCA, and the only correction is a credit memo, which is out of
-      scope for v1.
+      <b>Voiding returns every document to the pool for the next run.</b>{' '}
+      Not possible once the batch is marked uploaded to BC365.
     </>
   );
 }

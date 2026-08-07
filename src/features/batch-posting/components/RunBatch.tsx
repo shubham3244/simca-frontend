@@ -768,7 +768,7 @@ export function RunBatch({
       <div className={bpCardHead}>
         <div>
           <h3 className={bpCardTitle}>Next batch — preview</h3>
-          <p className={bpCardSub}>No side effects. Nothing is written until you run.</p>
+          <p className={bpCardSub}>Nothing is written until you run.</p>
         </div>
         <div className={bpCardAct}>
           <button type="button" className={cn(bpBtnGhost, bpBtnSm)} onClick={onRefresh}>
@@ -871,7 +871,7 @@ export function RunBatch({
             <div className={heldFoot}>
               <IcInfo className="shrink-0 text-bp-muted-2" />
               <span>
-                Held documents return to the pool automatically — nothing is lost.{' '}
+                Held documents return to the pool for the next run.{' '}
                 <button type="button" className={linkish} onClick={() => onOpenQueue?.('#excluded')}>
                   Open exception queue →
                 </button>
@@ -892,8 +892,8 @@ export function RunBatch({
           </button>
           <span className={runNote} id="runNote">
             {preview.willExport === 0
-              ? 'Nothing to export yet. The run is disabled until at least one document can be emitted.'
-              : <>Takes a few seconds and can’t be interrupted. Claims audited <b>during</b> the run fall into the next batch.</>}
+              ? 'Nothing to export yet.'
+              : <>Claims audited <b>during</b> the run fall into the next batch.</>}
           </span>
         </div>
       </div>
