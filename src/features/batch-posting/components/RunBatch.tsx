@@ -771,6 +771,21 @@ export function RunBatch({
           <p className={bpCardSub}>Nothing is written until you run.</p>
         </div>
         <div className={bpCardAct}>
+          {/*
+            The list of past batches, reachable from the screen you land on.
+
+            It was linked ONLY from the two voided-result states, so the way to reach the
+            list of batched invoices was to run a batch and then void it. Everywhere else
+            it was unreachable without typing the URL — and when Finance collapsed to a
+            single nav row, unreachable full stop.
+
+            This is legacy's "Batched Invoice" list: No. / Total / Date Created / Exported.
+            Same thing under a different name, which is why it reads "Batched invoices"
+            here rather than "history" — that is the word the people using it use.
+          */}
+          <button type="button" className={cn(bpBtnGhost, bpBtnSm)} onClick={onOpenHistory}>
+            <IcArchive /> Batched invoices
+          </button>
           <button type="button" className={cn(bpBtnGhost, bpBtnSm)} onClick={onRefresh}>
             <IcRefresh /> Refresh
           </button>
