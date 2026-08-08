@@ -36,7 +36,16 @@ test.describe('batched invoice — live', () => {
   test('the list renders legacy\'s four columns with real batches', async ({ page }) => {
     await page.goto(SCREEN);
 
-    await expect(page.getByRole('heading', { name: 'Batched Invoice' })).toBeVisible();
+    /*
+     * EXACT, because the breadcrumb is a heading too.
+     *
+     * Renaming "BC365 Export" to "Batched Invoice" made the <h1> read
+     * "Finance / Batched Invoice", which matches a non-exact "Batched Invoice" just as the
+     * page's own <h2> does — two elements, strict-mode violation, and the failure reads
+     * "waiting for heading" as though the page were broken when it renders perfectly.
+     */
+    await expect(page.getByRole('heading', { name: 'Batched Invoice', exact: true }))
+      .toBeVisible();
 
     // Legacy's columns, in legacy's order. Exact names because "Total" would otherwise
     // match "Control total" elsewhere on the page.
@@ -89,7 +98,7 @@ test.describe('batched invoice — live', () => {
      * waitFor() does auto-wait, so a skip here is now a real statement about the data
      * rather than about timing.
      */
-    const held = page.getByText(/\d+ held back — not included in this batch/);
+    const held = page.getByText(/\d+ held back —/);
     const appeared = await held.first()
       .waitFor({ state: 'visible', timeout: 8_000 })
       .then(() => true, () => false);

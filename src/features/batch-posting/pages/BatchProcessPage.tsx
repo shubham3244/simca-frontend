@@ -288,38 +288,29 @@ export function BatchProcessPage() {
                 "exported anyway, no action required" — prominence inviting work that by its
                 own admission is not needed. Warnings belong on the batch afterwards, not in
                 front of the person about to create one.
+
+                AND IT IS ONE QUIET LINE, not an alert box. It was an amber panel with a
+                heading, a hint per cause and two lines promising nothing was lost — the
+                loudest thing on the screen, for a condition that is routine, blocks
+                nothing, and cannot be acted on from here anyway (fixing it means editing a
+                price rule elsewhere). Amber says "act now"; this is "here is where the
+                other one went". The claim numbers survived because "1 held back" cannot be
+                acted on without them.
               */}
               {heldCauses.length > 0 && (
-                <div className="mt-3 rounded-md border border-amber-200 bg-amber-50/60 p-3">
-                  <p className="text-[12.5px] font-semibold text-amber-900">
-                    {held} held back — not included in this batch
-                  </p>
-                  <ul className="mt-1.5 space-y-1.5">
-                    {heldCauses.map((g) => (
-                      <li key={g.code} className="text-[12.5px] text-amber-900">
-                        <span className="font-medium">
-                          {FINDING_COPY[g.code]?.title ?? g.code}
-                        </span>
-                        {g.count > 1 && <span className="text-amber-700"> · {g.count} documents</span>}
-                        {FINDING_COPY[g.code]?.hint && (
-                          <span className="block text-amber-800/80">{FINDING_COPY[g.code]?.hint}</span>
-                        )}
-                        {/* The control numbers, because "one held back" is not actionable
-                            until you know WHICH claim to go and fix. */}
-                        {g.documentNos.length > 0 && (
-                          <span className="block text-[12px] text-amber-800/70">
-                            {g.documentNos.slice(0, 6).join(', ')}
-                            {g.documentNos.length > 6 && ` +${g.documentNos.length - 6} more`}
-                          </span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="mt-2 text-[12px] text-amber-800/80">
-                    They return to the pool automatically and go out in a later batch once the
-                    cause is fixed. Nothing is lost.
-                  </p>
-                </div>
+                <p className="mt-1.5 text-[12.5px] text-slate-500">
+                  {held} held back —{' '}
+                  {heldCauses.map((g, i) => (
+                    <span key={g.code}>
+                      {i > 0 && '; '}
+                      {FINDING_COPY[g.code]?.title ?? g.code}
+                      {/* WHICH claim, because "1 held back" cannot be acted on without it.
+                          This is the one detail that survived the box. */}
+                      {g.documentNos.length > 0 && ` (${g.documentNos.slice(0, 4).join(', ')}${
+                        g.documentNos.length > 4 ? `, +${g.documentNos.length - 4}` : ''})`}
+                    </span>
+                  ))}
+                </p>
               )}
 
               <p className="mt-3 text-[12.5px] text-slate-500">
