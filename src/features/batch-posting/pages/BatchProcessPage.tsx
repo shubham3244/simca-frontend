@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 
 import type { ApiErrorResponse } from '../../../types/api.types';
 import { batchPostingApi } from '../api/batchPosting.api';
+import { FINDING_COPY } from '../findingCopy';
 import { useBatchData } from '../useBatchData';
 import type { BatchDetail, BatchFileSummary, BatchHistoryRow, PostingFileType } from '../types';
 
@@ -29,8 +30,14 @@ import type { BatchDetail, BatchFileSummary, BatchHistoryRow, PostingFileType } 
  *
  * WHAT WE KEEP THAT LEGACY HAS NOT. Legacy exports everything in the pool and finds out
  * afterwards. Ours validates each document pair first and HOLDS BACK any that would post
- * wrongly, so the panel has to say so — "N held back" with a route to the reason. Dropping
- * that to match legacy exactly would mean knowingly posting documents we know are wrong.
+ * wrongly, so the causes are listed INLINE on this panel. Dropping that to match legacy
+ * exactly would mean knowingly posting documents we already know are wrong.
+ *
+ * That list is also what replaces the exception queue, which Akash asked to remove and
+ * legacy never had. The queue was a whole page — breadcrumb, heading, refresh, three
+ * section banners — to report one held document, and it sat one navigation away from the
+ * moment the decision is actually made. The information is load-bearing; the screen was
+ * not. Its route still resolves for the repair flows that link into it.
  */
 
 // ── helpers ─────────────────────────────────────────────────────────────────
@@ -173,6 +180,10 @@ export function BatchProcessPage() {
   const available = preview.data?.included ?? 0;
   const held      = preview.data?.excluded ?? 0;
 
+  // EXCLUDE only — a warning exports anyway, so putting it in front of someone deciding
+  // whether to confirm asks them to act on something that needs no action.
+  const heldCauses = (preview.data?.digest ?? []).filter((g) => g.severity === 'EXCLUDE');
+
   return (
     <div className={shell}>
       {/* ── LEFT: the batch list ──────────────────────────────────────────── */}
@@ -253,21 +264,55 @@ export function BatchProcessPage() {
               </p>
 
               {/*
-                Ours, not legacy's. A held-back document would post wrong figures, so it is
-                kept out and the reason has to be one click away — otherwise the count
-                silently disagrees with the pending pool and nobody can say why.
+                HELD-BACK DOCUMENTS, INLINE — replacing a whole screen.
+
+                Legacy has no exception queue because legacy has nothing to queue: it exports
+                the entire pool and finds out afterwards. Ours validates each AP/AR pair
+                first and holds back anything that would post wrong figures, so this
+                information cannot simply be dropped along with the screen — a held document
+                that nobody is told about silently never exports.
+
+                But it does not need a page. The queue spends a breadcrumb, a heading, a
+                refresh control and three section banners to say "one document, one cause",
+                and it is a second place to look at the moment you are deciding whether to
+                press Confirm. The causes are right here instead, where the decision is.
+
+                EXCLUDE ONLY. The queue gave warnings equal billing under a header reading
+                "exported anyway, no action required" — prominence inviting work that by its
+                own admission is not needed. Warnings belong on the batch afterwards, not in
+                front of the person about to create one.
               */}
-              {held > 0 && (
-                <p className="mt-2 text-[12.5px] text-amber-800">
-                  {held} held back and not included.{' '}
-                  <button
-                    type="button"
-                    className={linkish}
-                    onClick={() => navigate('/call-center/batch-posting/exceptions')}
-                  >
-                    See why →
-                  </button>
-                </p>
+              {heldCauses.length > 0 && (
+                <div className="mt-3 rounded-md border border-amber-200 bg-amber-50/60 p-3">
+                  <p className="text-[12.5px] font-semibold text-amber-900">
+                    {held} held back — not included in this batch
+                  </p>
+                  <ul className="mt-1.5 space-y-1.5">
+                    {heldCauses.map((g) => (
+                      <li key={g.code} className="text-[12.5px] text-amber-900">
+                        <span className="font-medium">
+                          {FINDING_COPY[g.code]?.title ?? g.code}
+                        </span>
+                        {g.count > 1 && <span className="text-amber-700"> · {g.count} documents</span>}
+                        {FINDING_COPY[g.code]?.hint && (
+                          <span className="block text-amber-800/80">{FINDING_COPY[g.code]?.hint}</span>
+                        )}
+                        {/* The control numbers, because "one held back" is not actionable
+                            until you know WHICH claim to go and fix. */}
+                        {g.documentNos.length > 0 && (
+                          <span className="block text-[12px] text-amber-800/70">
+                            {g.documentNos.slice(0, 6).join(', ')}
+                            {g.documentNos.length > 6 && ` +${g.documentNos.length - 6} more`}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-[12px] text-amber-800/80">
+                    They return to the pool automatically and go out in a later batch once the
+                    cause is fixed. Nothing is lost.
+                  </p>
+                </div>
               )}
 
               <p className="mt-3 text-[12.5px] text-slate-500">
