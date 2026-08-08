@@ -82,6 +82,16 @@ const exportedLabel = (r: BatchHistoryRow): string =>
 
 const isFinished = (s: BatchDetail['status']): boolean => s === 'COMPLETED' || s === 'PARTIAL';
 
+/**
+ * A batch that will never produce anything.
+ *
+ * VOIDED returned its documents to the pool; FAILED stopped part-way and the reaper will
+ * return them. Either way there is nothing to export, download or print, and the panel has
+ * to say so — it previously rendered a dead batch identically to a healthy one, right down
+ * to "Contains 2 invoices", which is true of a batch whose invoices are no longer in it.
+ */
+const isDead = (s: BatchDetail['status']): boolean => s === 'VOIDED' || s === 'FAILED';
+
 // ── styles ──────────────────────────────────────────────────────────────────
 
 const shell   = 'flex flex-col gap-4 p-6 lg:flex-row lg:items-start';
@@ -350,8 +360,17 @@ export function BatchProcessPage() {
               <h2 className={title}>
                 {d.status === 'CREATED' ? 'Active batch process' : 'Batch'} : {d.batchNo}
               </h2>
+              {/*
+                "Contains 2 invoices" is FALSE of a voided batch — its invoices went back
+                to the pool and will go out in a later one. The panel used to print it
+                anyway, so a dead batch read exactly like a healthy one and the only clue
+                was the "(voided)" in the list you had clicked from.
+              */}
               <p className={sub}>
-                Contains {d.itemCount} invoice{d.itemCount === 1 ? '' : 's'}
+                {isDead(d.status)
+                  ? `Held ${d.itemCount} invoice${d.itemCount === 1 ? '' : 's'} when it was ${
+                    d.status === 'VOIDED' ? 'voided' : 'stopped'}`
+                  : `Contains ${d.itemCount} invoice${d.itemCount === 1 ? '' : 's'}`}
               </p>
             </div>
 
@@ -370,13 +389,32 @@ export function BatchProcessPage() {
                   <dt className="text-slate-500">Started by</dt>
                   <dd className="text-slate-800">{d.trigger === 'AUTO' ? 'Schedule' : 'Manual'}</dd>
                 </div>
-                {d.consideredCount > d.itemCount && (
+                {/* Not on a dead batch: "held back" describes a decision that was undone
+                    when its documents went back to the pool, so it reads as a live problem
+                    when it is history. */}
+                {!isDead(d.status) && d.consideredCount > d.itemCount && (
                   <div className="flex justify-between gap-3">
                     <dt className="text-slate-500">Held back</dt>
-                    <dd className="text-amber-800">{d.consideredCount - d.itemCount}</dd>
+                    <dd className="text-slate-600">{d.consideredCount - d.itemCount}</dd>
                   </div>
                 )}
               </dl>
+
+              {/*
+                SAY IT PLAINLY. The panel showed a voided batch exactly as it showed a
+                healthy one, so the only signal was the "(voided)" in the row you clicked —
+                and "Contains 2 invoices" actively contradicted it. Naming the consequence,
+                not just the status, because "voided" alone does not tell you where the
+                invoices went.
+              */}
+              {isDead(d.status) && (
+                <p className="mt-3 rounded-md bg-slate-50 px-3 py-2 text-[12.5px] text-slate-600">
+                  {d.status === 'VOIDED' ? 'Voided' : 'Stopped before it finished'} — its
+                  {' '}invoices went back to the pool and go out in a later batch. There are no
+                  {' '}files to download.
+                  {d.notes && <span className="mt-1 block text-slate-500">{d.notes}</span>}
+                </p>
+              )}
 
               {/* CREATED — the export has not happened yet. */}
               {d.status === 'CREATED' && (
@@ -432,18 +470,32 @@ export function BatchProcessPage() {
               )}
 
               {/*
-                Legacy puts these beside the export on the same panel. Not built yet —
-                shown disabled rather than hidden, so the screen matches the workflow
-                people know and nobody hunts for a button that is simply not written.
+                Legacy puts these beside the export on the same panel. Not built yet, and
+                shown disabled rather than hidden so the screen matches the workflow people
+                know and nobody hunts for a button that is simply not written.
+
+                NOT ON A DEAD BATCH. A voided or failed batch has no documents to print —
+                they went back to the pool — so offering the buttons at all, even greyed,
+                poses a question with no answer.
+
+                And the reason is written ON the screen. It used to live in a `title`
+                tooltip, which is only an explanation for someone who already suspects
+                there is one; the first person to see it simply asked why the buttons were
+                dead.
               */}
-              <div className="mt-5 flex gap-2 border-t border-slate-100 pt-4">
-                <button type="button" className={btnGhost} disabled title="Not built yet">
+              {!isDead(d.status) && (
+              <div className="mt-5 border-t border-slate-100 pt-4">
+              <div className="flex gap-2">
+                <button type="button" className={btnGhost} disabled>
                   Print Carrier Invoices
                 </button>
-                <button type="button" className={btnGhost} disabled title="Not built yet">
+                <button type="button" className={btnGhost} disabled>
                   Print Work Orders
                 </button>
               </div>
+              <p className="mt-1.5 text-[12px] text-slate-400">Printing isn’t built yet.</p>
+              </div>
+              )}
 
               {/*
                 NO LINK TO THE ENGINEERING DETAIL PAGE.

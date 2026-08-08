@@ -33,6 +33,31 @@ test.describe('batched invoice — live', () => {
   /** Set by the confirm step so the cleanup can void exactly the batch this spec made. */
   let createdBatchId: string | null = null;
 
+  /**
+   * RECLAIM THE POOL FIRST, rather than assuming it is full.
+   *
+   * Confirm needs documents available, and the first version of this spec simply expected
+   * them to be there — so it passed or failed depending on whether anyone had used the app
+   * since the last run, and reported "Confirm is disabled" as though the button were
+   * broken. On a shared dev database that is not an edge case, it is Tuesday.
+   *
+   * Voiding an unexported or unuploaded batch returns its documents, which is the same
+   * operation the cleanup at the end performs. The server refuses to void anything already
+   * uploaded to Business Central, so this cannot reach a batch that matters.
+   */
+  test.beforeAll(async ({ request }) => {
+    const res = await request.get(`${API}?take=10`);
+    if (!res.ok()) return;
+    const { data } = await res.json();
+    for (const b of data.items as Array<{ id: string; status: string; uploadedTo365: boolean }>) {
+      if (b.uploadedTo365) continue;
+      if (!['COMPLETED', 'PARTIAL', 'CREATED'].includes(b.status)) continue;
+      await request.post(`${API}/${b.id}/void`, {
+        data: { reason: 'e2e: reclaiming documents so the run has a pool to work with' },
+      });
+    }
+  });
+
   test('the list renders legacy\'s four columns with real batches', async ({ page }) => {
     await page.goto(SCREEN);
 
@@ -188,5 +213,44 @@ test.describe('batched invoice — live', () => {
     // Proven, not assumed: the documents are back and a new batch could be confirmed.
     const preview = await (await page.request.get(`${API}/preview`)).json();
     expect(preview.data.considered).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * A dead batch must not read like a healthy one.
+ *
+ * The panel rendered a VOIDED batch identically to a live one — "Contains 2 invoices",
+ * created on, started by, held back — while its invoices had already gone back to the pool
+ * and its files no longer existed. The only signal was the "(voided)" in the row you
+ * clicked from, which is not where you are looking once the panel opens.
+ */
+test.describe('a voided batch says so', () => {
+  test('names the consequence, and offers nothing it cannot deliver', async ({ page }) => {
+    await page.goto('/call-center/batch-posting');
+    await page.getByRole('heading', { name: 'Batched Invoice', exact: true }).waitFor();
+
+    /*
+     * Any voided row will do; this spec's own cleanup leaves at least one behind.
+     *
+     * waitFor, NOT count(). The heading above is static markup and renders before the list
+     * data arrives, so counting rows straight after it answers 0 and the test skips itself
+     * — the same trap this file already documents twenty lines up, walked straight into
+     * again while writing the fix for it.
+     */
+    const voided = page.locator('tbody tr', { hasText: '(voided)' }).first();
+    const found = await voided
+      .waitFor({ state: 'visible', timeout: 8_000 })
+      .then(() => true, () => false);
+    if (!found) test.skip(true, 'no voided batch in the list');
+    await voided.click();
+
+    // The claim that was false: its invoices are NOT in it any more.
+    await expect(page.getByText(/Contains \d+ invoices?/)).toHaveCount(0);
+    await expect(page.getByText(/went back to the pool/)).toBeVisible();
+
+    // Nothing offered that cannot be delivered.
+    await expect(page.getByRole('button', { name: 'Print Carrier Invoices' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Export batch' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Download' })).toHaveCount(0);
   });
 });
