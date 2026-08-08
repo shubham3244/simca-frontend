@@ -114,7 +114,17 @@ export const FINDING_COPY: Record<string, FindingCopyEntry> = {
   },
   TAX_TYPE_MISMATCH: {
     title: 'Tax type doesn’t match the region',
-    hint:  'check the shop’s price rule carries the right tax breakdown',
+    /*
+     * The hint said "check the shop's price rule carries the right tax breakdown", which
+     * stopped being the repair when pricing began deriving tax from the shop's jurisdiction
+     * and letting it win over rule JSON. Editing a rule now changes nothing here.
+     *
+     * What reaches this finding is a claim priced BEFORE that change, keeping the tax its
+     * invoice was issued with — correctly, since an issued invoice must not silently re-tax
+     * itself. Re-pricing is what fixes it, and sending someone to a price rule instead is
+     * how a stale hint costs an afternoon.
+     */
+    hint:  're-price and re-audit the claim — a fresh invoice takes tax from the shop’s province',
   },
   TAX_DEVIATION: {
     title: 'Tax differs from the expected amount',
