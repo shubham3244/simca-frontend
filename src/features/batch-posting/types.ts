@@ -18,7 +18,14 @@
  * from that. Adding it here would let a screen compare against a status the API can
  * never return.
  */
-export type BatchStatus = 'RUNNING' | 'COMPLETED' | 'PARTIAL' | 'FAILED' | 'VOIDED';
+/**
+ * CREATED = confirmed, not yet exported.
+ *
+ * Legacy's "Active batch process : 726 — Contains 134 invoices", sitting between Confirm
+ * and EXPORT BATCH: the documents are claimed and validated and the files do not exist
+ * yet. It is the only status a person can still walk away from for free.
+ */
+export type BatchStatus = 'CREATED' | 'RUNNING' | 'COMPLETED' | 'PARTIAL' | 'FAILED' | 'VOIDED';
 
 /**
  * Why a VOIDED batch was voided. Three origins land on one status and they give
@@ -131,6 +138,11 @@ export interface BatchFileSummary {
 
 export interface BatchHistoryRow {
   id:              string;
+  /**
+   * The number a HUMAN quotes — legacy's "No." column and "Active batch process : 726".
+   * A uuid is unquotable over the phone; `id` stays for links.
+   */
+  batchNo:         number;
   trigger:         BatchTrigger;
   status:          BatchStatus;
   startedAt:       string;
@@ -230,6 +242,8 @@ export interface BatchDocument {
 
 export interface BatchDetail {
   id:                string;
+  /** Legacy's "Active batch process : 726". See BatchHistoryRow.batchNo. */
+  batchNo:           number;
   trigger:           BatchTrigger;
   status:            BatchStatus;
   startedAt:         string;

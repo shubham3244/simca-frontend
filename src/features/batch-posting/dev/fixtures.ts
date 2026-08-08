@@ -217,7 +217,7 @@ export const CAUSES_WARN_ONLY: ExceptionCause[] = [cause('PRIOR_PERIOD', 31, 0, 
 
 function row(over: Partial<BatchHistoryRow> = {}): BatchHistoryRow {
   return {
-    id: 'h1', trigger: 'MANUAL', status: 'PARTIAL',
+    id: 'h1', batchNo: 1002, trigger: 'MANUAL', status: 'PARTIAL',
     startedAt: AT, finishedAt: FINISHED, cutoffAt: AT,
     itemCount: 176, consideredCount: 183,
     uploadedTo365: false, uploadedAt: null, notes: null, voidOrigin: null,
@@ -270,6 +270,7 @@ export const HISTORY_BACKLOG: BatchHistoryRow[] = [
 function detail(over: Partial<BatchDetail> = {}): BatchDetail {
   return {
     id: 'b1f0c3d2-0000-4000-8000-000000000001',
+    batchNo: 1002,
     trigger: 'MANUAL', status: 'PARTIAL',
     startedAt: AT, finishedAt: FINISHED, cutoffAt: AT,
     itemCount: 176, consideredCount: 183,

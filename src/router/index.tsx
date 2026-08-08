@@ -192,6 +192,13 @@ const lazyEl = (Component: React.ComponentType) => (
 const RunBatchPage = lazy(() =>
   import('../features/batch-posting/pages/RunBatchPage').then((m) => ({ default: m.RunBatchPage })),
 );
+// Legacy SIMCA's "Batched Invoice": the batch list and the selected batch's panel on ONE
+// screen, running Confirm -> Export batch. This is the Finance landing page; RunBatchPage
+// below is the older single-shot "Run batch" surface, kept reachable while the two-step
+// screen beds in.
+const BatchProcessPage = lazy(() =>
+  import('../features/batch-posting/pages/BatchProcessPage').then((m) => ({ default: m.BatchProcessPage })),
+);
 const BatchExceptionQueuePage = lazy(() =>
   import('../features/batch-posting/pages/ExceptionQueuePage').then((m) => ({ default: m.ExceptionQueuePage })),
 );
@@ -358,7 +365,8 @@ export const router = createBrowserRouter([
                   // PostingEntry are all in UNSCOPED_MODELS, so the tenant extension does
                   // not scope them and a shop-scoped caller would otherwise reach every
                   // shop in the network.
-                  { path: 'batch-posting', element: lazyEl(RunBatchPage) },
+                  { path: 'batch-posting', element: lazyEl(BatchProcessPage) },
+                  { path: 'batch-posting/run', element: lazyEl(RunBatchPage) },
                   { path: 'batch-posting/exceptions', element: lazyEl(BatchExceptionQueuePage) },
                   { path: 'batch-posting/history', element: lazyEl(BatchPostingHistoryPage) },
                   { path: 'batch-posting/history/:batchId', element: lazyEl(BatchPostingDetailPage) },

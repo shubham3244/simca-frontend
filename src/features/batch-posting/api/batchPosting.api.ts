@@ -220,11 +220,27 @@ export const batchPostingApi = {
       throw new Error(message);
     }
 
+    /*
+     * PREFER THE SERVER'S OWN FILENAME.
+     *
+     * This route defaults to xlsx — legacy's files are .xlsx, one AP and one AR per
+     * country — but `filename` here comes from BatchFileSummary.name, which is the CSV
+     * name (`CA_AP_20260808_0644.csv`). So every download saved genuine xlsx bytes under
+     * a .csv extension: Excel opens it after a warning, and anyone who trusts the
+     * extension enough to feed it to a CSV importer gets zip binary.
+     *
+     * Content-Disposition carries the real one (`APDetailFile_1006_2026-08-08_CAN.xlsx`),
+     * which is also the name finance recognises from legacy. The passed `filename`
+     * remains the fallback, so a response without the header still saves something.
+     */
+    const disposition = res.headers.get('content-disposition') ?? '';
+    const served = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition)?.[1];
+
     const blob = await res.blob();
     const objectUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href     = objectUrl;
-    a.download = filename;
+    a.download = served ? decodeURIComponent(served) : filename;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
