@@ -326,9 +326,21 @@ test.describe('printing a batch', () => {
     const openPanel = page.getByRole('button', { name: 'Print Carrier Invoices' });
     await expect(openPanel).toBeEnabled();
     await openPanel.click();
-
-    // The dropdown lists only carriers this batch contains, so every option prints something.
     await expect(page.getByText('All carriers')).toBeVisible();
+
+    // Every carrier the batch holds must be offered — the mirror of the shop assertion, and
+    // for the same reason: a one-carrier batch made a broken dropdown indistinguishable from
+    // thin data.
+    const carriers = await (await page.request.get(`${API}/${target!.id}/carriers`)).json();
+    const wanted = carriers.data as Array<{ carrier: string }>;
+    expect(wanted.length).toBeGreaterThan(0);
+
+    await page.getByRole('radio', { name: 'One carrier' }).check();
+    await expect(page.locator('select option')).toHaveCount(wanted.length);
+    for (const c of wanted) {
+      await expect(page.locator('select option', { hasText: c.carrier })).toHaveCount(1);
+    }
+    await page.getByRole('radio', { name: 'All carriers' }).check();
 
     /*
      * The print opens a TAB rather than downloading — printing happens in the browser's own
@@ -421,6 +433,30 @@ test.describe('printing work orders', () => {
     await expect(open).toBeEnabled();
     await open.click();
     await expect(page.getByText('All shops')).toBeVisible();
+
+    /*
+     * THE DROPDOWN MUST LIST EVERY SHOP THE BATCH HOLDS.
+     *
+     * This is the gap that shipped: every live check ran against a batch containing ONE
+     * shop, so "All shops" printed one shop and the dropdown offered one option — which
+     * looks exactly like broken grouping and is actually just thin data. Asserting against
+     * the batch's OWN shop list means the test scales with whatever the batch contains
+     * rather than hard-coding a number that is right today.
+     */
+    const shops = await (await page.request.get(`${API}/${target!.id}/shops`)).json();
+    const expected = (shops.data as Array<{ code: string; name: string }>);
+    expect(expected.length).toBeGreaterThan(0);
+
+    await page.getByRole('radio', { name: 'One shop' }).check();
+    const options = page.locator('select option');
+    await expect(options).toHaveCount(expected.length);
+    // Named, not just counted — a select of N blank options would satisfy a count.
+    for (const sh of expected) {
+      await expect(page.locator('select option', { hasText: sh.name })).toHaveCount(1);
+    }
+
+    // Back to all shops for the print below.
+    await page.getByRole('radio', { name: 'All shops' }).check();
 
     const [popup, response] = await Promise.all([
       page.waitForEvent('popup'),
