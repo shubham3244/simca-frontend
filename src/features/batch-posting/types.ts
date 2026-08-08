@@ -323,6 +323,14 @@ export interface RunSummary {
   included:   number;
   excluded:   number;
   /**
+   * TAG's margin on this run — every fee and fee-tax line summed.
+   *
+   * Do NOT read it as AP total + AR total: those differ by exactly this amount, which is
+   * the business. Shown so the confirmation step can state what a batch is worth before
+   * anyone approves it.
+   */
+  feeTotal:   number;
+  /**
    * NOTE the shape difference from BatchFileSummary: `controlTotal` here is a NUMBER (it
    * comes from the in-memory file, not from a Decimal column) and there is no `name` —
    * a preview has produced no downloadable file to name.

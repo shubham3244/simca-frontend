@@ -127,6 +127,34 @@ export const batchPostingApi = {
   },
 
   /**
+   * CONFIRM a batch and stop: claim the documents, validate every pair, write the items —
+   * and no files.
+   *
+   * The batch is left CREATED, holding its documents, until someone exports or voids it.
+   * This is the step that makes "Contains N documents" answerable BEFORE anything is
+   * committed; `run()` above still does both halves in one call for the unattended path.
+   *
+   * 409 if a batch is already confirmed and waiting — only one may wait at a time.
+   */
+  async confirm(idempotencyKey: string): Promise<RunSummary> {
+    const env_ = await apiClient.post<Envelope<RunSummary>>(`${BASE}/confirm`, { idempotencyKey });
+    return env_.data;
+  },
+
+  /**
+   * EXPORT a confirmed batch: write the files, post the documents, commit.
+   *
+   * NOT a re-run. The files are rebuilt from the rows CONFIRM stored, so a price rule or GL
+   * mapping edited in between cannot change what was approved, and a document held back at
+   * confirm stays held back. 409 if the batch is not CREATED — including a second click,
+   * which finds it already RUNNING.
+   */
+  async exportBatch(batchId: string): Promise<RunSummary> {
+    const env_ = await apiClient.post<Envelope<RunSummary>>(`${BASE}/${batchId}/export`, {});
+    return env_.data;
+  },
+
+  /**
    * Void a batch: every document returns to the pending pool and the next run exports
    * them. The batch stays in history marked VOIDED with the reason recorded — nothing is
    * deleted.
