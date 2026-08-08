@@ -132,6 +132,21 @@ const adminItems: SidebarItem[] = [
     ),
     children: [
       { to: '/call-center/batched-invoices', label: 'Batched Invoice', end: true },
+      /*
+       * BC365 Export is BACK, temporarily, and the reason is worth stating.
+       *
+       * Collapsing Finance to one row was the right destination and the wrong
+       * step. "Batched Invoice" is the legacy-shaped screen but it still runs the
+       * OLD Row-10 export: a client-side CSV, no AP/AR journals, no xlsx, no batch
+       * number, no per-invoice document links. Every one of those lives on this
+       * screen. Hiding it left the nav pointing at the one surface that has none
+       * of the current work, which is a worse gap than the duplication it removed.
+       *
+       * It goes again the moment Batched Invoice runs the real exporter — Confirm,
+       * EXPORT BATCH, files by country. Until then both are reachable and each is
+       * honest about what it does.
+       */
+      { to: '/call-center/batch-posting', label: 'BC365 Export' },
     ],
   },
   {
