@@ -50,6 +50,63 @@ function query(params: Record<string, string | number | undefined>): string {
   return s === '' ? '' : `?${s}`;
 }
 
+
+/**
+ * Fetch a PDF and open it in a TAB — the shared half of both print actions.
+ *
+ * A TAB, not a download: printing happens in the browser's own viewer, and legacy's buttons
+ * print rather than save a file.
+ *
+ * THE TAB IS CLAIMED BEFORE THE AWAIT, and that ordering is the whole trick. `window.open`
+ * after `await fetch(...)` is blocked by the pop-up blocker — the browser ties window.open to
+ * a live user activation and awaiting a round trip spends it. Written the obvious way round,
+ * every print silently fell back to downloading a file, which looks like it works and quietly
+ * is not printing.
+ *
+ * Bypasses apiClient because the route replies with raw PDF; apiClient would parse it as JSON.
+ */
+async function openPdf(path: string, fallbackName: string, emptyMessage: string): Promise<void> {
+  const w = window.open('', '_blank');
+
+  const res = await fetch(`${env.API_BASE_URL}${path}`, {
+    credentials: 'include',
+    headers:     { 'ngrok-skip-browser-warning': 'true' },
+  });
+  if (!res.ok) {
+    w?.close();   // never leave a blank tab behind on a failure
+    let message = `Could not print: ${res.status} ${res.statusText}`;
+    try {
+      const body = (await res.json()) as { message?: string };
+      if (body?.message) message = body.message;
+    } catch { /* not JSON — keep the status line */ }
+    throw new Error(message);
+  }
+
+  // Nothing to print is a legitimate answer, and a 0-page PDF opening silently is worse than
+  // being told. The server counts what it actually emitted.
+  if (res.headers.get('x-document-count') === '0') {
+    w?.close();
+    throw new Error(emptyMessage);
+  }
+
+  const disposition = res.headers.get('content-disposition') ?? '';
+  const served = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition)?.[1];
+
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  if (w) {
+    w.location.href = objectUrl;
+  } else {
+    // Pop-ups blocked outright — save it, so the click is never a no-op.
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = served ? decodeURIComponent(served) : fallbackName;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  }
+  // Revoked late: revoking immediately can race the new tab's load.
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+}
+
 export const batchPostingApi = {
   // ── Read ──────────────────────────────────────────────────────────────────
 
@@ -203,62 +260,29 @@ export const batchPostingApi = {
    */
   async printCarrierInvoices(batchId: string, carrier: string | null): Promise<void> {
     const qs = carrier ? `?carrier=${encodeURIComponent(carrier)}` : '';
-    const url = `${env.API_BASE_URL}${BASE}/${encodeURIComponent(batchId)}/print/carrier-invoices${qs}`;
+    return openPdf(`${BASE}/${encodeURIComponent(batchId)}/print/carrier-invoices${qs}`,
+                   'carrier-invoices.pdf', 'This batch has no invoices to print for that carrier.');
+  },
 
-    /*
-     * OPEN THE TAB FIRST, BEFORE THE AWAIT.
-     *
-     * `window.open` after `await fetch(...)` is blocked by the pop-up blocker: the browser
-     * ties window.open to a live user activation, and awaiting a network round trip spends
-     * it. Written the obvious way round, every print silently fell back to downloading a
-     * file — which looks like it works, and quietly is not printing.
-     *
-     * So the tab is claimed synchronously on the click and navigated once the bytes are
-     * ready. `w` is null only if pop-ups are blocked outright, and the download fallback
-     * below covers that.
-     */
-    const w = window.open('', '_blank');
 
-    const res = await fetch(url, {
-      credentials: 'include',
-      headers:     { 'ngrok-skip-browser-warning': 'true' },
-    });
-    if (!res.ok) {
-      w?.close();   // never leave a blank tab behind on a failure
-      let message = `Could not print the invoices: ${res.status} ${res.statusText}`;
-      try {
-        const body = (await res.json()) as { message?: string };
-        if (body?.message) message = body.message;
-      } catch { /* not JSON — keep the status line */ }
-      throw new Error(message);
-    }
+  /** The shops a batch contains, for Print Work Orders' One Shop choice. */
+  async shopsInBatch(batchId: string): Promise<Array<{ code: string; name: string; count: number }>> {
+    const env_ = await apiClient.get<Envelope<Array<{ code: string; name: string; count: number }>>>(
+      `${BASE}/${encodeURIComponent(batchId)}/shops`,
+    );
+    return env_.data;
+  },
 
-    // Nothing to print is a legitimate answer, and a 0-page PDF opening silently is worse
-    // than being told. The server counts what it actually emitted.
-    if (res.headers.get('x-document-count') === '0') {
-      w?.close();
-      throw new Error('This batch has no invoices to print for that carrier.');
-    }
-
-    const disposition = res.headers.get('content-disposition') ?? '';
-    const served = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition)?.[1];
-
-    const blob = await res.blob();
-    const objectUrl = URL.createObjectURL(blob);
-
-    // A TAB, not a download: this is a PRINT action and the browser's own viewer is where
-    // printing happens. Legacy's button prints; it does not save a file.
-    if (w) {
-      w.location.href = objectUrl;
-    } else {
-      // Pop-ups blocked outright — save it, so the click is never a no-op.
-      const a = document.createElement('a');
-      a.href = objectUrl;
-      a.download = served ? decodeURIComponent(served) : 'carrier-invoices.pdf';
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    }
-    // Revoked late: revoking immediately can race the new tab's load.
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+  /**
+   * Legacy's Print Work Orders: the batch's work orders as ONE PDF, grouped by shop.
+   *
+   * `shopCode` null prints every shop. Legacy has no per-shop option and orders by control
+   * number, so a shop's work orders scatter — ours groups them and can print one packet.
+   */
+  async printWorkOrders(batchId: string, shopCode: string | null): Promise<void> {
+    const qs = shopCode ? `?shop=${encodeURIComponent(shopCode)}` : '';
+    return openPdf(`${BASE}/${encodeURIComponent(batchId)}/print/work-orders${qs}`,
+                   'work-orders.pdf', 'This batch has no work orders to print for that shop.');
   },
 
   // ── File download ─────────────────────────────────────────────────────────

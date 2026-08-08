@@ -379,3 +379,82 @@ test.describe('printing a batch', () => {
     expect(body.subarray(0, 5).toString('latin1')).toBe('%PDF-');
   });
 });
+
+/**
+ * PRINT WORK ORDERS — legacy's other batch action, with the option legacy lacks.
+ *
+ * Legacy prints all 43 in control-number order, so a shop's work orders scatter (batch 734:
+ * Langley's four on pages 1, 6, 12 and 13). Ours groups by shop and can print one shop's
+ * packet, which is what makes it usable at 200 invoices.
+ */
+
+/**
+ * A batch with documents, MAKING one if none is left.
+ *
+ * The suites above void what they create, by design, so the pool survives a run — which
+ * means nothing exported remains by the time the print tests execute. Depending on
+ * leftovers made those tests skip themselves while reporting green, which is the failure
+ * this file has already been bitten by twice.
+ */
+async function ensureExportedBatch(
+  page: import('@playwright/test').Page,
+): Promise<{ id: string; batchNo: number } | null> {
+  const existing = await exportedBatchWithDocuments(page);
+  if (existing) return existing;
+
+  await page.request.post(`${API}/confirm`, { data: {} });
+  const created = await exportedBatchWithDocuments(page, 'CREATED');
+  if (created) await page.request.post(`${API}/${created.id}/export`);
+  return exportedBatchWithDocuments(page);
+}
+
+test.describe('printing work orders', () => {
+  test('prints the batch\'s work orders, grouped by shop', async ({ page }) => {
+    const target = await ensureExportedBatch(page);
+    test.skip(!target, 'nothing available to batch, so nothing to print');
+
+    await page.goto('/call-center/batch-posting');
+    await page.getByRole('heading', { name: 'Batched Invoice', exact: true }).waitFor();
+    await page.locator('tbody tr', { hasText: String(target!.batchNo) }).first().click();
+
+    const open = page.getByRole('button', { name: 'Print Work Orders' });
+    await expect(open).toBeEnabled();
+    await open.click();
+    await expect(page.getByText('All shops')).toBeVisible();
+
+    const [popup, response] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.waitForResponse((r) => r.url().includes('print/work-orders')),
+      // exact: true — getByRole's name match is case-INSENSITIVE by default, so
+      // "Print work orders" also matches the "Print Work Orders" toggle above it.
+      page.getByRole('button', { name: 'Print work orders', exact: true }).click(),
+    ]);
+
+    expect(response.status()).toBe(200);
+    expect(response.headers()['content-type']).toContain('application/pdf');
+    expect(Number(response.headers()['x-document-count'])).toBeGreaterThan(0);
+    // Legacy's filename shape: work_order_batch_734_2026-08-08.pdf
+    expect(response.headers()['content-disposition'])
+      .toMatch(/work_order_batch_\d+_\d{4}-\d{2}-\d{2}/);
+    expect(popup).toBeTruthy();
+    await popup.close();
+  });
+
+  test('ONE PAGE PER WORK ORDER — no blank sheet from the running footer', async ({ page }) => {
+    /*
+     * The footer is drawn in the bottom margin strip, and pdfkit auto-paginates text placed
+     * past the bottom margin — so every work order silently gained a blank page carrying
+     * only its footer. Batch 734 would have printed 86 sheets for 43 work orders.
+     */
+    const target = await ensureExportedBatch(page);
+    test.skip(!target, 'nothing available to batch, so nothing to print');
+
+    const res = await page.request.get(`${API}/${target!.id}/print/work-orders`);
+    expect(res.ok()).toBe(true);
+    const pdf = (await res.body()).toString('latin1');
+    expect(pdf.startsWith('%PDF-')).toBe(true);
+
+    const pages = (pdf.match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+    expect(pages).toBe(Number(res.headers()['x-document-count']));
+  });
+});

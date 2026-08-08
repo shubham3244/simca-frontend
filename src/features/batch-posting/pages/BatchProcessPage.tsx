@@ -124,6 +124,11 @@ export function BatchProcessPage() {
   const [printCarrier, setPrintCarrier] = useState<string | null>(null);
   const [carriers, setCarriers] = useState<Array<{ carrier: string; count: number }>>([]);
 
+  // The shop-side print, mirroring the carrier one. `null` = all shops.
+  const [woOpen, setWoOpen] = useState(false);
+  const [woShop, setWoShop] = useState<string | null>(null);
+  const [shops, setShops] = useState<Array<{ code: string; name: string; count: number }>>([]);
+
   const history = useBatchData(() => batchPostingApi.history({ take: 50 }), []);
   const preview = useBatchData(() => batchPostingApi.preview(), []);
 
@@ -203,6 +208,22 @@ export function BatchProcessPage() {
       setPrinting(false);
     }
   }, [printCarrier]);
+
+  const loadShops = useCallback(async (batchId: string) => {
+    try { setShops(await batchPostingApi.shopsInBatch(batchId)); } catch { setShops([]); }
+  }, []);
+
+  const onPrintWorkOrders = useCallback(async (batchId: string) => {
+    setPrinting(true);
+    try {
+      await batchPostingApi.printWorkOrders(batchId, woShop);
+      setWoOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'The work orders could not be printed.');
+    } finally {
+      setPrinting(false);
+    }
+  }, [woShop]);
 
   const onDownload = useCallback(async (batchId: string, f: BatchFileSummary) => {
     try {
@@ -520,14 +541,65 @@ export function BatchProcessPage() {
                   type="button"
                   className={btnGhost}
                   disabled={printing}
-                  onClick={() => { setPrintOpen((v) => !v); void loadCarriers(d.id); }}
+                  onClick={() => { setPrintOpen((v) => !v); setWoOpen(false); void loadCarriers(d.id); }}
                 >
                   {printing ? 'Preparing…' : 'Print Carrier Invoices'}
                 </button>
-                <button type="button" className={btnGhost} disabled title="Not built yet">
-                  Print Work Orders
+                <button
+                  type="button"
+                  className={btnGhost}
+                  disabled={printing}
+                  onClick={() => { setWoOpen((v) => !v); setPrintOpen(false); void loadShops(d.id); }}
+                >
+                  {printing ? 'Preparing…' : 'Print Work Orders'}
                 </button>
               </div>
+
+              {/*
+                All shops / One shop — the option legacy does not have, and the one it needs
+                most. Legacy prints every work order in control-number order, so in batch 734
+                Speedy Glass of Langley's four land on pages 1, 6, 12 and 13 of 43; picking
+                one shop's paperwork out of 200 pages is not a task anyone finishes. Ours
+                groups by shop even in "all", so the combined print splits by tearing.
+              */}
+              {woOpen && (
+                <div className="mt-3 rounded-md border border-slate-200 bg-slate-50/60 p-3">
+                  <label className="flex items-center gap-2 text-[12.5px] text-slate-700">
+                    <input
+                      type="radio" name="woScope" checked={woShop === null}
+                      onChange={() => setWoShop(null)}
+                    />
+                    All shops
+                  </label>
+                  <label className="mt-1.5 flex items-center gap-2 text-[12.5px] text-slate-700">
+                    <input
+                      type="radio" name="woScope" checked={woShop !== null}
+                      onChange={() => setWoShop(shops[0]?.code ?? '')}
+                      disabled={shops.length === 0}
+                    />
+                    One shop
+                  </label>
+                  {woShop !== null && (
+                    <select
+                      className="mt-2 w-full rounded border border-slate-300 px-2 py-1.5 text-[12.5px]"
+                      value={woShop}
+                      onChange={(e) => setWoShop(e.target.value)}
+                    >
+                      {shops.map((sh) => (
+                        <option key={sh.code} value={sh.code}>{sh.name} ({sh.count})</option>
+                      ))}
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    className={`${btnMain} mt-3`}
+                    disabled={printing}
+                    onClick={() => onPrintWorkOrders(d.id)}
+                  >
+                    {printing ? 'Preparing…' : 'Print work orders'}
+                  </button>
+                </div>
+              )}
 
               {/*
                 Legacy's "Print carrier invoice panel" — All Carriers / One Carrier and a
