@@ -13,9 +13,14 @@ interface SidebarItem {
    * Sub-items, rendered indented under the parent and expanded whenever the parent's path
    * is active.
    *
-   * Optional, so every existing flat item is unchanged. Added for the finance surfaces:
-   * there are now two different exports living under "batch" and a flat list put them
-   * beside unrelated admin pages, which is where the confusion between them starts.
+   * CURRENTLY UNUSED — every item is flat again. It was added when Finance carried two
+   * exports, and that grouping is exactly what Akash asked to remove: one surface per job,
+   * no sub-items. Kept because the machinery is generic and correct, and deleting it would
+   * only mean rewriting it if a section ever genuinely has two destinations.
+   *
+   * Think twice before reaching for it. Two rows under one heading is usually the signal
+   * that two screens are doing one job, which is a reason to merge them rather than to
+   * nest them.
    */
   children?: Array<Omit<SidebarItem, 'icon' | 'children'>>;
 }
@@ -102,27 +107,34 @@ const adminItems: SidebarItem[] = [
   },
   {
     /**
-     * Finance — ONE surface, not three.
+     * Finance — ONE surface, and no sub-items.
      *
-     * This carried a group of three: BC365 Export, Export History, and Carrier
-     * Invoices. Two of those are gone from the nav (Akash 2026-08-08: "remove
-     * unnecessary screens and controls related to invoice generation… redesign
-     * the finance pages to eliminate duplicate and overlapping functionality",
-     * and he does not want the exception queue at all).
+     * This carried a group of three (BC365 Export, Export History, Carrier
+     * Invoices), collapsed to one on Akash 2026-08-08: "remove unnecessary screens
+     * and controls related to invoice generation… redesign the finance pages to
+     * eliminate duplicate and overlapping functionality", and he does not want the
+     * exception queue in the nav at all.
      *
-     * They were never two things. The BC365 exporter was built and verified to
-     * the cent against legacy's own AP/AR files — posting-document.builder.spec
-     * reads "real legacy exports (CANADA AP/AR FILE [PROCESSED].xlsx)" — so it IS
-     * what legacy's EXPORT BATCH does. Batched Invoice is the screen for it, and
-     * the AP/AR journals are what pressing Export produces. Three nav rows for
-     * one flow is the duplication.
+     * It briefly regrew a two-child group, and that was a mistake worth recording.
+     * The collapse had pointed Finance at /batched-invoices, which is the
+     * legacy-SHAPED screen but still runs the OLD Row-10 export — a client-side
+     * CSV, no AP/AR journals, no xlsx, no batch number, no document links. So the
+     * one Finance row led to the one surface with none of the current work. The
+     * response was to re-expose BC365 Export beside it, which fixed the reachability
+     * and brought back the exact duplication the collapse removed.
      *
-     * HIDDEN, NOT DELETED — his instruction, and the right call while the batch
-     * screen is still being finished. Every route still resolves, so a bookmark
-     * or a direct link keeps working and nothing has to be rebuilt if a piece of
-     * the BC365 UI turns out to be wanted after all.
+     * The answer was never a second row: it was pointing the single row at the
+     * screen that actually exports. /batch-posting IS legacy's EXPORT BATCH —
+     * posting-document.builder.spec verifies it to the cent against legacy's own
+     * "CANADA AP/AR FILE [PROCESSED].xlsx" — and it is where Confirm, EXPORT BATCH,
+     * the batch number, the per-country files and the document links live.
+     *
+     * HIDDEN, NOT DELETED. /batched-invoices still resolves, so bookmarks and
+     * direct links keep working and nothing has to be rebuilt if its legacy-shaped
+     * list is wanted back — most likely folded INTO this screen rather than beside
+     * it.
      */
-    to: '/call-center/batched-invoices',
+    to: '/call-center/batch-posting',
     label: 'Finance',
     icon: (
       <svg {...ICON_PROPS}>
@@ -130,24 +142,6 @@ const adminItems: SidebarItem[] = [
         <path d="M8 9h5M8 13h8M8 17h6" />
       </svg>
     ),
-    children: [
-      { to: '/call-center/batched-invoices', label: 'Batched Invoice', end: true },
-      /*
-       * BC365 Export is BACK, temporarily, and the reason is worth stating.
-       *
-       * Collapsing Finance to one row was the right destination and the wrong
-       * step. "Batched Invoice" is the legacy-shaped screen but it still runs the
-       * OLD Row-10 export: a client-side CSV, no AP/AR journals, no xlsx, no batch
-       * number, no per-invoice document links. Every one of those lives on this
-       * screen. Hiding it left the nav pointing at the one surface that has none
-       * of the current work, which is a worse gap than the duplication it removed.
-       *
-       * It goes again the moment Batched Invoice runs the real exporter — Confirm,
-       * EXPORT BATCH, files by country. Until then both are reachable and each is
-       * honest about what it does.
-       */
-      { to: '/call-center/batch-posting', label: 'BC365 Export' },
-    ],
   },
   {
     to: '/call-center/admin/groups',
