@@ -226,15 +226,24 @@ export function BatchProcessPage() {
                   <td className={`${td} font-semibold text-slate-900`}>{r.batchNo}</td>
                   <td className={td}>{r.itemCount}</td>
                   <td className={td}>{dateTime(r.startedAt)}</td>
+                  {/*
+                    "No" alone is true but useless on a voided batch, and it read as the
+                    literal string "Novoided" — the margin separated it visually while the
+                    text content ran the two words together, which is what a screen reader
+                    announces and what any text assertion sees.
+                    Parenthesised and spaced, so it reads as one phrase either way.
+                  */}
                   <td className={td}>
-                    {exportedLabel(r)}
+                    <span>{exportedLabel(r)}</span>
                     {r.status === 'CREATED' && (
                       <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">
                         awaiting export
                       </span>
                     )}
                     {(r.status === 'VOIDED' || r.status === 'FAILED') && (
-                      <span className="ml-2 text-[11.5px] text-slate-400">{r.status.toLowerCase()}</span>
+                      <span className="ml-2 text-[11.5px] text-slate-400">
+                        {' '}({r.status === 'VOIDED' ? 'voided' : 'failed'})
+                      </span>
                     )}
                   </td>
                 </tr>

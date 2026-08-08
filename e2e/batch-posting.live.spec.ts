@@ -35,7 +35,16 @@ import { expect, test } from '@playwright/test';
  * arriving from the other direction: there the fixtures were always plural, here the
  * assertions are.
  */
-const RUN = '/call-center/batch-posting';
+/*
+ * The single-shot "Run batch" screen, which MOVED to /batch-posting/run.
+ *
+ * /call-center/batch-posting is now the legacy-shaped Batched Invoice screen (list left,
+ * batch panel right, Confirm then Export batch) — see batch-process.live.spec.ts. This
+ * constant pointed at the bare path and every assertion below silently began testing the
+ * wrong page the moment the route moved; they look for "Run batch — N documents", which
+ * the new screen does not have.
+ */
+const RUN = '/call-center/batch-posting/run';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -44,7 +53,9 @@ test.describe('batch posting — live', () => {
     await page.goto(RUN);
 
     // Admitted, not bounced — the session from auth.setup is a real Redis-backed one.
-    await expect(page).toHaveURL(/\/call-center\/batch-posting$/);
+    // Anchored on RUN rather than a second hand-written copy of the path, so moving the
+    // route again cannot leave this asserting the old one while the goto uses the new.
+    await expect(page).toHaveURL(new RegExp(`${RUN.replace(/\//g, '\\/')}$`));
     await expect(page.getByRole('heading', { name: 'Next batch — preview' })).toBeVisible();
 
     // Either the preview sentence or the genuine empty state. Both are correct outcomes for
