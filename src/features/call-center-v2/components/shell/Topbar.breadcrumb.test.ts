@@ -21,19 +21,19 @@ describe('breadcrumbFromPath', () => {
     // Invoices", which is indistinguishable to anyone who does not already know the
     // difference. The routes keep their internal names; the crumbs say what each export
     // PRODUCES, and share a Finance parent so they read as siblings.
-    expect(breadcrumbFromPath('/call-center/batch-posting')).toBe('Finance / BC365 Export');
+    expect(breadcrumbFromPath('/call-center/batch-posting')).toBe('Finance / Batched Invoice');
     expect(breadcrumbFromPath('/call-center/batched-invoices')).toBe('Finance / Carrier Invoices');
   });
 
   it('labels every batch-posting route, and never shows a batch id', () => {
     const id = 'dce04c93-093a-49dc-a791-febeb77523db';
-    expect(breadcrumbFromPath('/call-center/batch-posting/exceptions')).toBe('Finance / BC365 Export / Held Documents');
-    expect(breadcrumbFromPath('/call-center/batch-posting/history')).toBe('Finance / Export History');
-    expect(breadcrumbFromPath('/call-center/batch-posting/insurers')).toBe('Finance / BC365 Export / Insurer Accounts');
-    expect(breadcrumbFromPath('/call-center/batch-posting/shops')).toBe('Finance / BC365 Export / Shop Accounts');
+    expect(breadcrumbFromPath('/call-center/batch-posting/exceptions')).toBe('Finance / Batched Invoice / Held Documents');
+    expect(breadcrumbFromPath('/call-center/batch-posting/history')).toBe('Finance / Batched Invoice / History');
+    expect(breadcrumbFromPath('/call-center/batch-posting/insurers')).toBe('Finance / Batched Invoice / Insurer Accounts');
+    expect(breadcrumbFromPath('/call-center/batch-posting/shops')).toBe('Finance / Batched Invoice / Shop Accounts');
     // A specific batch is identified on the page by its START TIME, so the crumb must not
     // fall through to the title-caser and print the uuid.
-    expect(breadcrumbFromPath(`/call-center/batch-posting/history/${id}`)).toBe('Finance / Export History / Batch');
+    expect(breadcrumbFromPath(`/call-center/batch-posting/history/${id}`)).toBe('Finance / Batched Invoice / Batch');
     expect(breadcrumbFromPath(`/call-center/batch-posting/history/${id}`)).not.toContain(id);
   });
 

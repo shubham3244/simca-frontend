@@ -1,5 +1,4 @@
 import { useCallback, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 
 import { toast } from 'sonner';
 
@@ -105,7 +104,6 @@ const linkish = 'text-[12.5px] font-medium text-blue-700 underline-offset-2 hove
 // ── page ────────────────────────────────────────────────────────────────────
 
 export function BatchProcessPage() {
-  const navigate = useNavigate();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState<'confirm' | 'export' | null>(null);
 
@@ -456,13 +454,20 @@ export function BatchProcessPage() {
                 </button>
               </div>
 
-              <button
-                type="button"
-                className={`${linkish} mt-4 block`}
-                onClick={() => navigate(`/call-center/batch-posting/history/${d.id}`)}
-              >
-                Open full batch detail →
-              </button>
+              {/*
+                NO LINK TO THE ENGINEERING DETAIL PAGE.
+
+                It said "Open full batch detail →" and led to a screen headed
+                "PARTIAL · Took 123s · 2 of 3 documents emitted · not yet uploaded", with
+                Void batch and Mark uploaded beside it. Every one of those is OUR
+                bookkeeping — a run status, a duration, a count of emitted rows, and a
+                human ticking "I imported this into Business Central". None of it is part
+                of batching invoices, and legacy has no equivalent for any of it.
+
+                That page still exists and is reachable from history, where someone
+                investigating a run is already in the right frame of mind. It should not be
+                one click off the screen where the job is simply: confirm, export, download.
+              */}
             </div>
           </>
         )}

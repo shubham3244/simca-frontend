@@ -38,15 +38,24 @@ export function breadcrumbFromPath(pathname: string): string {
   // Batch posting (ADMIN-only). Explicit cases because the fallback title-caser would
   // render "Batch Posting / History / <uuid dropped>" for a batch, losing which screen it
   // is, and because these are finance's own words for these surfaces.
-  // "Finance / BC365 Export", matching the sidebar. The route keeps the internal name
-  // `batch-posting`; the words a human reads say which export this is, because the other
-  // one (carrier invoicing) was also called a batch and the two were indistinguishable.
-  if (stripped === 'batch-posting') return 'Finance / BC365 Export';
-  if (stripped === 'batch-posting/exceptions') return 'Finance / BC365 Export / Held Documents';
-  if (stripped === 'batch-posting/history') return 'Finance / Export History';
-  if (stripped.startsWith('batch-posting/history/')) return 'Finance / Export History / Batch';
-  if (stripped === 'batch-posting/insurers') return 'Finance / BC365 Export / Insurer Accounts';
-  if (stripped === 'batch-posting/shops') return 'Finance / BC365 Export / Shop Accounts';
+  /*
+   * "Batched Invoice", not "BC365 Export".
+   *
+   * BC365 is Microsoft Dynamics 365 Business Central — the system finance imports the
+   * AP/AR files into. It is OUR plumbing, and naming a screen after the system on the far
+   * side of it tells the person using it nothing: legacy calls this Batched Invoice and so
+   * does everyone who works it.
+   *
+   * The route keeps the internal name `batch-posting`, which is fine — it is a URL, not a
+   * label. What was leaking was the vocabulary, and it leaked here.
+   */
+  if (stripped === 'batch-posting') return 'Finance / Batched Invoice';
+  if (stripped === 'batch-posting/run') return 'Finance / Batched Invoice / Run';
+  if (stripped === 'batch-posting/exceptions') return 'Finance / Batched Invoice / Held Documents';
+  if (stripped === 'batch-posting/history') return 'Finance / Batched Invoice / History';
+  if (stripped.startsWith('batch-posting/history/')) return 'Finance / Batched Invoice / Batch';
+  if (stripped === 'batch-posting/insurers') return 'Finance / Batched Invoice / Insurer Accounts';
+  if (stripped === 'batch-posting/shops') return 'Finance / Batched Invoice / Shop Accounts';
   // Admin (ADMIN-only) pages — label the id routes as New / Edit rather than
   // letting the raw UUID fall through to the title-caser.
   if (stripped === 'admin/pricing-rules') return 'Admin / Price Rules';
