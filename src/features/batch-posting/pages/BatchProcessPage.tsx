@@ -117,6 +117,13 @@ export function BatchProcessPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState<'confirm' | 'export' | null>(null);
 
+  // Print panel. `printCarrier === null` means All carriers, which is also the default —
+  // the whole batch is the ordinary job and one carrier is the errand.
+  const [printOpen, setPrintOpen] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const [printCarrier, setPrintCarrier] = useState<string | null>(null);
+  const [carriers, setCarriers] = useState<Array<{ carrier: string; count: number }>>([]);
+
   const history = useBatchData(() => batchPostingApi.history({ take: 50 }), []);
   const preview = useBatchData(() => batchPostingApi.preview(), []);
 
@@ -173,6 +180,29 @@ export function BatchProcessPage() {
       setBusy(null);
     }
   }, [reloadAll]);
+
+  /** Loaded when the panel opens, not on every render — it is a per-batch query. */
+  const loadCarriers = useCallback(async (batchId: string) => {
+    try {
+      setCarriers(await batchPostingApi.carriersInBatch(batchId));
+    } catch {
+      // Non-fatal: All carriers still works without the list, and failing the whole print
+      // because a dropdown could not be populated would be the wrong trade.
+      setCarriers([]);
+    }
+  }, []);
+
+  const onPrint = useCallback(async (batchId: string) => {
+    setPrinting(true);
+    try {
+      await batchPostingApi.printCarrierInvoices(batchId, printCarrier);
+      setPrintOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'The invoices could not be printed.');
+    } finally {
+      setPrinting(false);
+    }
+  }, [printCarrier]);
 
   const onDownload = useCallback(async (batchId: string, f: BatchFileSummary) => {
     try {
@@ -486,14 +516,66 @@ export function BatchProcessPage() {
               {!isDead(d.status) && (
               <div className="mt-5 border-t border-slate-100 pt-4">
               <div className="flex gap-2">
-                <button type="button" className={btnGhost} disabled>
-                  Print Carrier Invoices
+                <button
+                  type="button"
+                  className={btnGhost}
+                  disabled={printing}
+                  onClick={() => { setPrintOpen((v) => !v); void loadCarriers(d.id); }}
+                >
+                  {printing ? 'Preparing…' : 'Print Carrier Invoices'}
                 </button>
-                <button type="button" className={btnGhost} disabled>
+                <button type="button" className={btnGhost} disabled title="Not built yet">
                   Print Work Orders
                 </button>
               </div>
-              <p className="mt-1.5 text-[12px] text-slate-400">Printing isn’t built yet.</p>
+
+              {/*
+                Legacy's "Print carrier invoice panel" — All Carriers / One Carrier and a
+                dropdown — inline rather than a modal. It is two choices and a button; a
+                modal would dim the batch you are printing FROM, which is the context that
+                makes the choice meaningful.
+              */}
+              {printOpen && (
+                <div className="mt-3 rounded-md border border-slate-200 bg-slate-50/60 p-3">
+                  <label className="flex items-center gap-2 text-[12.5px] text-slate-700">
+                    <input
+                      type="radio" name="printScope" checked={printCarrier === null}
+                      onChange={() => setPrintCarrier(null)}
+                    />
+                    All carriers
+                  </label>
+                  <label className="mt-1.5 flex items-center gap-2 text-[12.5px] text-slate-700">
+                    <input
+                      type="radio" name="printScope" checked={printCarrier !== null}
+                      onChange={() => setPrintCarrier(carriers[0]?.carrier ?? '')}
+                      disabled={carriers.length === 0}
+                    />
+                    One carrier
+                  </label>
+                  {printCarrier !== null && (
+                    <select
+                      className="mt-2 w-full rounded border border-slate-300 px-2 py-1.5 text-[12.5px]"
+                      value={printCarrier}
+                      onChange={(e) => setPrintCarrier(e.target.value)}
+                    >
+                      {/* Only carriers this batch contains, so every option prints something. */}
+                      {carriers.map((c) => (
+                        <option key={c.carrier} value={c.carrier}>
+                          {c.carrier} ({c.count})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    className={`${btnMain} mt-3`}
+                    disabled={printing}
+                    onClick={() => onPrint(d.id)}
+                  >
+                    {printing ? 'Preparing…' : 'Print invoices'}
+                  </button>
+                </div>
+              )}
               </div>
               )}
 

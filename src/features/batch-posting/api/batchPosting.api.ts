@@ -180,6 +180,87 @@ export const batchPostingApi = {
     await apiClient.post<Envelope<unknown>>(`${BASE}/${encodeURIComponent(batchId)}/uploaded`);
   },
 
+
+  /**
+   * The carriers a batch actually contains, for the One Carrier choice.
+   *
+   * From the BATCH, not the Insurer table: offering every insurer lets someone pick one
+   * this batch has nothing for and get an empty PDF with no explanation.
+   */
+  async carriersInBatch(batchId: string): Promise<Array<{ carrier: string; count: number }>> {
+    const env_ = await apiClient.get<Envelope<Array<{ carrier: string; count: number }>>>(
+      `${BASE}/${encodeURIComponent(batchId)}/carriers`,
+    );
+    return env_.data;
+  },
+
+  /**
+   * Legacy's Print Carrier Invoices: the batch's carrier invoices as ONE PDF.
+   *
+   * `carrier` null prints every carrier in the batch. Bypasses apiClient for the same
+   * reason downloadFile does — the route replies with raw PDF, and apiClient would try to
+   * parse it as JSON.
+   */
+  async printCarrierInvoices(batchId: string, carrier: string | null): Promise<void> {
+    const qs = carrier ? `?carrier=${encodeURIComponent(carrier)}` : '';
+    const url = `${env.API_BASE_URL}${BASE}/${encodeURIComponent(batchId)}/print/carrier-invoices${qs}`;
+
+    /*
+     * OPEN THE TAB FIRST, BEFORE THE AWAIT.
+     *
+     * `window.open` after `await fetch(...)` is blocked by the pop-up blocker: the browser
+     * ties window.open to a live user activation, and awaiting a network round trip spends
+     * it. Written the obvious way round, every print silently fell back to downloading a
+     * file — which looks like it works, and quietly is not printing.
+     *
+     * So the tab is claimed synchronously on the click and navigated once the bytes are
+     * ready. `w` is null only if pop-ups are blocked outright, and the download fallback
+     * below covers that.
+     */
+    const w = window.open('', '_blank');
+
+    const res = await fetch(url, {
+      credentials: 'include',
+      headers:     { 'ngrok-skip-browser-warning': 'true' },
+    });
+    if (!res.ok) {
+      w?.close();   // never leave a blank tab behind on a failure
+      let message = `Could not print the invoices: ${res.status} ${res.statusText}`;
+      try {
+        const body = (await res.json()) as { message?: string };
+        if (body?.message) message = body.message;
+      } catch { /* not JSON — keep the status line */ }
+      throw new Error(message);
+    }
+
+    // Nothing to print is a legitimate answer, and a 0-page PDF opening silently is worse
+    // than being told. The server counts what it actually emitted.
+    if (res.headers.get('x-document-count') === '0') {
+      w?.close();
+      throw new Error('This batch has no invoices to print for that carrier.');
+    }
+
+    const disposition = res.headers.get('content-disposition') ?? '';
+    const served = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition)?.[1];
+
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+
+    // A TAB, not a download: this is a PRINT action and the browser's own viewer is where
+    // printing happens. Legacy's button prints; it does not save a file.
+    if (w) {
+      w.location.href = objectUrl;
+    } else {
+      // Pop-ups blocked outright — save it, so the click is never a no-op.
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = served ? decodeURIComponent(served) : 'carrier-invoices.pdf';
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    }
+    // Revoked late: revoking immediately can race the new tab's load.
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+  },
+
   // ── File download ─────────────────────────────────────────────────────────
 
   /**

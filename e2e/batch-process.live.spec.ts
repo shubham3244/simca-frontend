@@ -254,3 +254,128 @@ test.describe('a voided batch says so', () => {
     await expect(page.getByRole('button', { name: 'Download' })).toHaveCount(0);
   });
 });
+
+/**
+ * PRINT CARRIER INVOICES — legacy's second batch action, through the browser.
+ *
+ * The first version of this endpoint returned `{"data":…}` under a .pdf filename, because
+ * the route had not opted out of the platform's JSON envelope. Mock-based assertions all
+ * passed; only the bytes told the truth. So this opens the panel, prints, and checks what
+ * the browser actually receives.
+ */
+/** The newest batch that actually holds documents, in the wanted state. */
+async function exportedBatchWithDocuments(
+  page: import('@playwright/test').Page,
+  status: 'CREATED' | 'EXPORTED' = 'EXPORTED',
+): Promise<{ id: string; batchNo: number } | null> {
+  const list = await (await page.request.get(`${API}?take=20`)).json();
+  const wanted = status === 'CREATED' ? ['CREATED'] : ['COMPLETED', 'PARTIAL'];
+  const hit = (list.data.items as Array<{ id: string; batchNo: number; itemCount: number; status: string }>)
+    .find((b) => b.itemCount > 0 && wanted.includes(b.status));
+  return hit ? { id: hit.id, batchNo: hit.batchNo } : null;
+}
+
+test.describe('printing a batch', () => {
+  // Hand the documents back, exactly as the suite above does — a spec that eats the demo
+  // pool is worse than no spec.
+  test.afterAll(async ({ request }) => {
+    const res = await request.get(`${API}?take=5`);
+    if (!res.ok()) return;
+    const { data } = await res.json();
+    for (const b of data.items as Array<{ id: string; status: string; uploadedTo365: boolean }>) {
+      if (b.uploadedTo365 || !['COMPLETED', 'PARTIAL', 'CREATED'].includes(b.status)) continue;
+      await request.post(`${API}/${b.id}/void`, { data: { reason: 'e2e: print test cleanup' } });
+    }
+  });
+
+  test('prints the batch\'s carrier invoices as one PDF', async ({ page }) => {
+    await page.goto('/call-center/batch-posting');
+    await page.getByRole('heading', { name: 'Batched Invoice', exact: true }).waitFor();
+
+    /*
+     * A batch with DOCUMENTS, not merely one marked Exported.
+     *
+     * Picking on "Yes" alone found batch 1005 — exported, and empty. The client then
+     * correctly refused ("no invoices to print for that carrier") and closed the tab, and
+     * the failure read as a broken popup rather than as the test choosing a batch with
+     * nothing in it. The list's second column is the document count.
+     */
+    let target = await exportedBatchWithDocuments(page);
+    if (!target) {
+      /*
+       * MAKE ONE rather than skip.
+       *
+       * The suite above voids the batch it creates, and beforeAll reclaims the rest — by
+       * design, so the pending pool survives a test run. The consequence is that nothing
+       * exported is left by the time printing runs, and the test skipped itself while
+       * reporting green: the same silent-skip failure this file has already been bitten by
+       * twice.
+       */
+      await page.request.post(`${API}/confirm`, { data: {} });
+      const created = await exportedBatchWithDocuments(page, 'CREATED');
+      if (created) await page.request.post(`${API}/${created.id}/export`);
+      target = await exportedBatchWithDocuments(page);
+      await page.reload();
+    }
+    if (!target) test.skip(true, 'nothing available to batch, so nothing to print');
+
+    const row = page.locator('tbody tr', { hasText: String(target!.batchNo) }).first();
+    await row.waitFor({ state: 'visible', timeout: 8_000 });
+    await row.click();
+
+    const openPanel = page.getByRole('button', { name: 'Print Carrier Invoices' });
+    await expect(openPanel).toBeEnabled();
+    await openPanel.click();
+
+    // The dropdown lists only carriers this batch contains, so every option prints something.
+    await expect(page.getByText('All carriers')).toBeVisible();
+
+    /*
+     * The print opens a TAB rather than downloading — printing happens in the browser's own
+     * viewer. So the assertion is on the popup's response, not on a download event.
+     */
+    /*
+     * ASSERT THE RESPONSE, NOT THE POPUP'S URL.
+     *
+     * Two earlier attempts measured the wrong thing. waitForURL failed with ERR_ABORTED and
+     * polling popup.url() never left "about:blank" — both because Chromium hands a blob PDF
+     * to its built-in viewer, which keeps reporting about:blank as the tab's top-level URL
+     * while displaying the document perfectly well. The tab was never broken; the assertion
+     * was reading the viewer's internals.
+     *
+     * Confirmed by hand at the same time: 200, x-document-count 2, application/pdf, and a
+     * two-page PDF. So this asserts what is genuinely observable — a tab opens, and the
+     * request behind it returns real PDF bytes for a non-zero number of documents.
+     *
+     * The tab still has to be claimed BEFORE the fetch in the client: window.open after an
+     * await loses the user activation and is blocked, which silently turned every print
+     * into a file download.
+     */
+    const [popup, response] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.waitForResponse((r) => r.url().includes('print/carrier-invoices')),
+      page.getByRole('button', { name: 'Print invoices' }).click(),
+    ]);
+
+    expect(response.status()).toBe(200);
+    expect(response.headers()['content-type']).toContain('application/pdf');
+    // Not zero — an empty PDF opening silently is exactly what this count exists to catch.
+    expect(Number(response.headers()['x-document-count'])).toBeGreaterThan(0);
+    expect(popup).toBeTruthy();
+    await popup.close();
+  });
+
+  test('the API serves real PDF bytes, not a JSON envelope', async ({ page }) => {
+    // Belt and braces on the bug that actually shipped: check the magic number itself.
+    const list = await (await page.request.get(`${API}?take=20`)).json();
+    const batch = (list.data.items as Array<{ id: string; itemCount: number }>)
+      .find((b) => b.itemCount > 0);
+    test.skip(!batch, 'no batch with documents');
+
+    const res = await page.request.get(`${API}/${batch!.id}/print/carrier-invoices`);
+    expect(res.ok()).toBe(true);
+    expect(res.headers()['content-type']).toContain('application/pdf');
+    const body = await res.body();
+    expect(body.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+  });
+});
